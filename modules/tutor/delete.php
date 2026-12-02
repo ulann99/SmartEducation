@@ -12,7 +12,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('tutor', 'manage');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . base_url('modules/tutor/index.php'));
@@ -50,22 +50,29 @@ try {
     if (!$tutor) {
         set_flash('danger', 'Data tutor tidak ditemukan.');
     } else {
-        // Periksa apakah tutor masih digunakan oleh kelas
+        // Periksa apakah tutor masih digunakan oleh kelas atau jadwal
         $cekKelas = $pdo->prepare("
             SELECT COUNT(*)
             FROM kelas
             WHERE id_tutor = ?
         ");
         $cekKelas->execute([$id]);
-
         $jumlahKelas = (int)$cekKelas->fetchColumn();
 
-        if ($jumlahKelas > 0) {
+        $cekJadwal = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM jadwal
+            WHERE id_tutor = ?
+        ");
+        $cekJadwal->execute([$id]);
+        $jumlahJadwal = (int)$cekJadwal->fetchColumn();
+
+        if ($jumlahKelas > 0 || $jumlahJadwal > 0) {
             set_flash(
                 'danger',
-                'Tutor tidak dapat dihapus karena masih mengampu ' .
-                $jumlahKelas .
-                ' kelas. Ubah status tutor menjadi Non-Aktif jika tidak lagi mengajar.'
+                'Tutor tidak dapat dihapus karena masih terhubung dengan ' .
+                $jumlahKelas . ' kelas dan ' . $jumlahJadwal .
+                ' jadwal. Ubah status tutor menjadi Non-Aktif jika tidak lagi mengajar.'
             );
         } else {
             $hapus = $pdo->prepare("

@@ -8,7 +8,7 @@
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
 
-require_login();
+require_permission('pembayaran', 'view');
 
 $id_pembayaran = (int)($_GET['id'] ?? 0);
 
@@ -21,6 +21,8 @@ try {
     $stmt = $pdo->prepare("
         SELECT
             p.*,
+            t.kode_tagihan,
+            t.periode_tagihan,
             pd.nomor_registrasi,
             pd.id_siswa,
             pd.jenis_program,
@@ -33,6 +35,9 @@ try {
             pk.jenjang
 
         FROM pembayaran p
+
+        LEFT JOIN tagihan t
+            ON p.id_tagihan = t.id_tagihan
 
         INNER JOIN pendaftaran pd
             ON p.id_pendaftaran = pd.id_pendaftaran
@@ -63,9 +68,10 @@ $user = current_user();
 
 if (
     isset($user['role']) &&
-    $user['role'] === 'siswa_orang_tua' &&
+    rbac_normalize_role($user['role']) === 'siswa_orang_tua' &&
     (int)($user['id_siswa'] ?? 0) !== (int)$data['id_siswa']
 ) {
+    http_response_code(403);
     die('Akses ditolak. Anda tidak diizinkan mencetak kwitansi siswa lain.');
 }
 
@@ -430,10 +436,15 @@ $is_berhasil = ($status === 'Berhasil');
         <?= htmlspecialchars($status) ?>
     </div>
 
+    <?php
+    $kembali_url = (($user['role'] ?? '') === 'siswa_orang_tua')
+        ? base_url('portal_siswa/dashboard_siswa.php?menu=pembayaran')
+        : base_url('modules/pembayaran/index.php?tab=riwayat');
+    ?>
     <!-- Tombol -->
     <div class="receipt-actions no-print">
 
-        <a href="<?= base_url('modules/pembayaran/index.php') ?>"
+        <a href="<?= $kembali_url ?>"
            class="btn-back">
             <i class="bi bi-arrow-left"></i>
             Kembali
@@ -533,6 +544,9 @@ $is_berhasil = ($status === 'Berhasil');
             <th>Untuk Pembayaran</th>
             <td>
                 : <?= htmlspecialchars($data['jenis_pembayaran']) ?>
+                <?php if (!empty($data['kode_tagihan'])): ?>
+                    (<?= htmlspecialchars($data['kode_tagihan']) ?> - <?= htmlspecialchars($data['periode_tagihan']) ?>)
+                <?php endif; ?>
             </td>
         </tr>
 

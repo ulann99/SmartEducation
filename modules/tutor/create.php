@@ -12,7 +12,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('tutor', 'manage');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . base_url('modules/tutor/index.php'));
@@ -76,14 +76,16 @@ try {
         exit;
     }
 
+    $kode_tutor = generate_entity_code($pdo, 'tutor');
     $stmt = $pdo->prepare("
         INSERT INTO tutor
-            (nip, nama_tutor, no_telepon, email, keahlian, status_tutor)
+            (kode_tutor, nip, nama_tutor, no_telepon, email, keahlian, status_tutor)
         VALUES
-            (:nip, :nama, :telepon, :email, :keahlian, :status)
+            (:kode, :nip, :nama, :telepon, :email, :keahlian, :status)
     ");
 
     $stmt->execute([
+        ':kode' => $kode_tutor,
         ':nip' => $nip,
         ':nama' => $nama,
         ':telepon' => $telepon !== '' ? $telepon : null,
@@ -92,7 +94,7 @@ try {
         ':status' => $status
     ]);
 
-    set_flash('success', 'Data tutor berhasil ditambahkan.');
+    set_flash('success', 'Data tutor (' . $kode_tutor . ') berhasil ditambahkan.');
 
 } catch (PDOException $e) {
     set_flash('danger', 'Data tutor gagal ditambahkan. Periksa kembali data yang dimasukkan.');

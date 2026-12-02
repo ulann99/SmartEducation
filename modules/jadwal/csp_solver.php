@@ -25,6 +25,7 @@ class CSPSolver {
     ];
     private $rooms = [];
     private $classes = [];
+    private $unschedulableReasons = [];
     private $conflictLog = [];
     private $stepsExplored = 0;
     private $backtrackCount = 0;
@@ -35,24 +36,47 @@ class CSPSolver {
     }
 
     private function loadData() {
-        // Load available rooms
-        $stmt_r = $this->pdo->query("SELECT * FROM ruangan WHERE status_ruangan = 'Tersedia' ORDER BY kapasitas DESC");
+        $this->unschedulableReasons = [];
+
+        // Load available rooms (status_ruangan = 'Aktif', urut kapasitas ASC untuk best-fit)
+        $stmt_r = $this->pdo->query("SELECT * FROM ruangan WHERE status_ruangan = 'Aktif' ORDER BY kapasitas ASC, id_ruangan ASC");
         $this->rooms = $stmt_r->fetchAll();
 
-        // Load active classes
+        // Load active classes with tutor & paket info
         $stmt_c = $this->pdo->query("
-            SELECT k.*, p.nama_paket, t.nama_tutor
+            SELECT k.*, p.nama_paket, p.jenjang, p.status AS status_paket, t.nama_tutor, t.status_tutor
             FROM kelas k
-            JOIN paket_belajar p ON k.id_paket = p.id_paket
-            JOIN tutor t ON k.id_tutor = t.id_tutor
+            LEFT JOIN paket_belajar p ON k.id_paket = p.id_paket
+            LEFT JOIN tutor t ON k.id_tutor = t.id_tutor
             WHERE k.status_kelas = 'Aktif'
             ORDER BY k.id_kelas ASC
         ");
         $raw_classes = $stmt_c->fetchAll();
 
-        // For each class, fetch enrolled students
+        // For each class, check paket, tutor availability & fetch enrolled students
         $this->classes = [];
         foreach ($raw_classes as $cls) {
+            if (empty($cls['id_paket']) || empty($cls['nama_paket'])) {
+                $this->unschedulableReasons[] = "Kelas '{$cls['nama_kelas']}' belum terhubung dengan paket belajar.";
+                continue;
+            }
+            if (strtolower((string)($cls['status_paket'] ?? '')) !== 'aktif') {
+                $this->unschedulableReasons[] = "Paket '{$cls['nama_paket']}' untuk kelas '{$cls['nama_kelas']}' berstatus nonaktif.";
+                continue;
+            }
+            if (empty($cls['id_tutor']) || empty($cls['nama_tutor'])) {
+                $this->unschedulableReasons[] = "Kelas '{$cls['nama_kelas']}' belum memiliki tutor pengajar.";
+                continue;
+            }
+            if (($cls['status_tutor'] ?? '') !== 'Aktif') {
+                $this->unschedulableReasons[] = "Tutor '{$cls['nama_tutor']}' untuk kelas '{$cls['nama_kelas']}' berstatus {$cls['status_tutor']}.";
+                continue;
+            }
+
+            $cls['jenis_program'] = function_exists('derive_program_by_paket')
+                ? derive_program_by_paket($cls['nama_paket'])
+                : ((stripos((string)$cls['nama_paket'], 'privat') !== false) ? 'Privat' : 'Reguler');
+
             $stmt_s = $this->pdo->prepare("SELECT id_siswa FROM anggota_kelas WHERE id_kelas = :id_kelas");
             $stmt_s->execute([':id_kelas' => $cls['id_kelas']]);
             $student_ids = $stmt_s->fetchAll(PDO::FETCH_COLUMN);
@@ -66,6 +90,10 @@ class CSPSolver {
         usort($this->classes, function($a, $b) {
             return $b['total_siswa'] <=> $a['total_siswa'];
         });
+    }
+
+    public function getUnschedulableReasons() {
+        return $this->unschedulableReasons;
     }
 
     public function getClasses() {
@@ -96,9 +124,14 @@ class CSPSolver {
         $d_slot = $domain['slot_data']['slot'];
         $d_room = $domain['ruangan'];
 
-        // Kendala 4: Kapasitas Ruangan harus memadai
+        // Kendala 4: Kapasitas Ruangan & Maksimal Kelas harus memadai
         if ($d_room['kapasitas'] < $c_total_students) {
             $conflictReason = "Kapasitas ruangan {$d_room['nama_ruangan']} ({$d_room['kapasitas']}) tidak mencukupi untuk {$c_total_students} siswa.";
+            return false;
+        }
+        $c_max_siswa = (int)($class['max_siswa'] ?? 0);
+        if ($c_max_siswa > 0 && $c_total_students > $c_max_siswa) {
+            $conflictReason = "Jumlah siswa kelas '{$class['nama_kelas']}' ({$c_total_students}) melebihi batas maksimal kelas ({$c_max_siswa}).";
             return false;
         }
 
@@ -114,13 +147,17 @@ class CSPSolver {
             if (!$assigned_class) continue;
 
             $a_day = $assigned_domain['hari'];
-            $a_slot = $assigned_domain['slot_data']['slot'];
+            $a_mulai = $assigned_domain['slot_data']['mulai'];
+            $a_selesai = $assigned_domain['slot_data']['selesai'];
             $a_room = $assigned_domain['ruangan'];
             $a_tutor = $assigned_class['id_tutor'];
             $a_students = $assigned_class['siswa_ids'];
 
-            // If same Day and same TimeSlot -> Check for collisions!
-            if ($d_day === $a_day && $d_slot === $a_slot) {
+            $d_mulai = $domain['slot_data']['mulai'];
+            $d_selesai = $domain['slot_data']['selesai'];
+
+            // If same Day and overlapping time range -> Check for collisions!
+            if ($d_day === $a_day && ($d_mulai < $a_selesai && $d_selesai > $a_mulai)) {
                 // Kendala 1: Tutor Collision
                 if ($c_tutor == $a_tutor) {
                     $conflictReason = "Bentrok Tutor: {$class['nama_tutor']} sudah mengajar kelas '{$assigned_class['nama_kelas']}' pada {$d_day} {$domain['slot_data']['label']}.";
@@ -158,10 +195,28 @@ class CSPSolver {
 
         $class = $this->classes[$index];
 
+        // Distribusikan hari secara merata (rotasi berdasarkan indeks kelas) sambil tetap menguji seluruh domain
+        $numDays = count($this->days);
+        $orderedDays = [];
+        for ($d = 0; $d < $numDays; $d++) {
+            $orderedDays[] = $this->days[($index + $d) % $numDays];
+        }
+
+        // Prioritaskan ruangan yang sudah dipilih pada kelas jika aktif, lalu fallback ke ruangan lain
+        $orderedRooms = $this->rooms;
+        if (!empty($class['id_ruangan'])) {
+            usort($orderedRooms, function($r1, $r2) use ($class) {
+                $p1 = ((int)$r1['id_ruangan'] === (int)$class['id_ruangan']) ? 0 : 1;
+                $p2 = ((int)$r2['id_ruangan'] === (int)$class['id_ruangan']) ? 0 : 1;
+                if ($p1 !== $p2) return $p1 <=> $p2;
+                return (int)$r1['kapasitas'] <=> (int)$r2['kapasitas'];
+            });
+        }
+
         // Generate Domain Values (Day x Slot x Room)
-        foreach ($this->days as $day) {
+        foreach ($orderedDays as $day) {
             foreach ($this->timeSlots as $slot) {
-                foreach ($this->rooms as $room) {
+                foreach ($orderedRooms as $room) {
                     $domain = [
                         'hari' => $day,
                         'slot_data' => $slot,
@@ -209,10 +264,13 @@ class CSPSolver {
         $this->backtrackCount = 0;
         $this->conflictLog = [];
 
-        if (empty($this->classes)) {
+        if (empty($this->classes) || !empty($this->unschedulableReasons)) {
+            $msg = !empty($this->unschedulableReasons)
+                ? 'Penjadwalan belum dapat dijalankan untuk seluruh kelas aktif: ' . implode(' ', $this->unschedulableReasons)
+                : 'Tidak ada kelas aktif yang memerlukan penjadwalan.';
             return [
                 'success' => false,
-                'message' => 'Tidak ada kelas aktif yang memerlukan penjadwalan.',
+                'message' => $msg,
                 'solution' => [],
                 'steps' => 0,
                 'backtracks' => 0,
@@ -223,7 +281,7 @@ class CSPSolver {
         if (empty($this->rooms)) {
             return [
                 'success' => false,
-                'message' => 'Tidak ada ruangan belajar yang berstatus Tersedia di database.',
+                'message' => 'Tidak ada ruangan belajar yang berstatus Aktif di database.',
                 'solution' => [],
                 'steps' => 0,
                 'backtracks' => 0,
@@ -250,6 +308,8 @@ class CSPSolver {
                     'kode_kelas' => $cls['kode_kelas'],
                     'nama_kelas' => $cls['nama_kelas'],
                     'nama_paket' => $cls['nama_paket'],
+                    'jenjang' => $cls['jenjang'] ?? '-',
+                    'jenis_program' => $cls['jenis_program'] ?? 'Reguler',
                     'id_tutor' => $cls['id_tutor'],
                     'nama_tutor' => $cls['nama_tutor'],
                     'id_ruangan' => $dom['ruangan']['id_ruangan'],
@@ -263,9 +323,14 @@ class CSPSolver {
                 ];
             }
 
+            $msg = 'Solusi penjadwalan optimal tanpa konflik berhasil ditemukan!';
+            if (!empty($this->unschedulableReasons)) {
+                $msg .= ' Catatan kelas yang dilewati: ' . implode(' ', $this->unschedulableReasons);
+            }
+
             return [
                 'success' => true,
-                'message' => 'Solusi penjadwalan optimal tanpa konflik berhasil ditemukan!',
+                'message' => $msg,
                 'solution' => $formatted,
                 'steps' => $this->stepsExplored,
                 'backtracks' => $this->backtrackCount,

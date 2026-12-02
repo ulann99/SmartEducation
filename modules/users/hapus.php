@@ -12,13 +12,7 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-require_login();
-
-// Hanya Super Admin yang boleh menghapus pengguna
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('users', 'manage');
 
 // Pastikan metode request POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

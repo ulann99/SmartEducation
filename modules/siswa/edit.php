@@ -9,7 +9,7 @@ define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('siswa', 'manage');
 
 function edit_siswa_redirect($type, $message) {
     $_SESSION['flash_message'] = $message;
@@ -29,6 +29,7 @@ $csrf_token = $_POST['csrf_token'] ?? '';
 
 if (
     empty($_SESSION['csrf_siswa']) ||
+    !is_string($csrf_token) ||
     !hash_equals($_SESSION['csrf_siswa'], $csrf_token)
 ) {
     edit_siswa_redirect('danger', 'Permintaan tidak valid.');
@@ -50,7 +51,14 @@ if (!$id_siswa || $id_siswa <= 0) {
 
 $nama_lengkap = trim($_POST['nama_lengkap'] ?? '');
 $alamat_rumah = trim($_POST['alamat_rumah'] ?? '');
-$sekolah_asal = trim($_POST['sekolah_asal'] ?? '');
+$jenjang_in = trim($_POST['jenjang'] ?? '');
+$kat_sek_in = trim($_POST['kategori_sekolah'] ?? '');
+$sekolah_raw = trim($_POST['sekolah_asal'] ?? '');
+$asal_lainnya = trim($_POST['asal_sekolah_lainnya'] ?? '');
+$sekResolved = resolve_asal_sekolah($jenjang_in, $kat_sek_in, $sekolah_raw, $asal_lainnya);
+$jenjang_siswa = $sekResolved['jenjang'];
+$kategori_sek = $sekResolved['kategori_sekolah'];
+$sekolah_asal = $sekResolved['sekolah_asal'];
 $kelas = trim($_POST['kelas'] ?? '');
 $agama = trim($_POST['agama'] ?? '');
 $tempat_lahir = trim($_POST['tempat_lahir'] ?? '');
@@ -80,6 +88,7 @@ $tanggal_pendaftaran = trim(
 );
 
 $id_paket = (int)($_POST['id_paket'] ?? 0);
+$id_jadwal_pilih = filter_var($_POST['id_jadwal'] ?? null, FILTER_VALIDATE_INT);
 
 $jenis_program = trim($_POST['jenis_program'] ?? '');
 $pilihan_hari = trim($_POST['pilihan_hari'] ?? '');
@@ -146,6 +155,10 @@ if (
     );
 }
 
+// ========================================
+// VALIDASI NOMOR TELEPON
+// ========================================
+
 $phone_pattern = '/^[0-9+\-\s()]{6,20}$/';
 
 foreach ([$no_hp, $no_hp_ayah, $no_hp_ibu] as $phone) {
@@ -154,11 +167,32 @@ foreach ([$no_hp, $no_hp_ayah, $no_hp_ibu] as $phone) {
     }
 }
 
+// ========================================
+// VALIDASI NOMOR RUMAH
+// ========================================
+
+/*
+ * Nomor rumah memiliki format berbeda
+ * dengan nomor telepon.
+ *
+ * Contoh format yang diterima:
+ * 12
+ * 12A
+ * No. 12
+ * Blok A/12
+ * Jalan Mawar No. 5
+ */
+
+$house_pattern = '/^[\p{L}\p{N}\s.,\/#-]{1,30}$/u';
+
 if (
     $no_rumah !== '' &&
-    !preg_match($phone_pattern, $no_rumah)
+    !preg_match($house_pattern, $no_rumah)
 ) {
-    edit_siswa_redirect('danger', 'Format nomor rumah tidak valid.');
+    edit_siswa_redirect(
+        'danger',
+        'Format nomor rumah tidak valid.'
+    );
 }
 
 // ========================================
@@ -171,7 +205,7 @@ try {
 
     // Periksa apakah siswa tersedia
     $stmt_cek = $pdo->prepare("
-        SELECT id_siswa
+        SELECT id_siswa, jenjang, kategori_sekolah
         FROM siswa
         WHERE id_siswa = :id_siswa
         FOR UPDATE
@@ -181,8 +215,16 @@ try {
         ':id_siswa' => $id_siswa
     ]);
 
-    if (!$stmt_cek->fetch(PDO::FETCH_ASSOC)) {
+    $existingSiswa = $stmt_cek->fetch(PDO::FETCH_ASSOC);
+    if (!$existingSiswa) {
         throw new Exception('Data siswa tidak ditemukan.');
+    }
+
+    if ($jenjang_siswa === '') {
+        $jenjang_siswa = $existingSiswa['jenjang'] ?: null;
+    }
+    if ($kat_sek_in === '') {
+        $kategori_sek = $existingSiswa['kategori_sekolah'] ?: $kategori_sek;
     }
 
     // Update data siswa
@@ -190,6 +232,8 @@ try {
         UPDATE siswa SET
             nama_lengkap = :nama_lengkap,
             alamat_rumah = :alamat_rumah,
+            jenjang = :jenjang,
+            kategori_sekolah = :kategori_sekolah,
             sekolah_asal = :sekolah_asal,
             kelas = :kelas,
             agama = :agama,
@@ -203,6 +247,8 @@ try {
     $stmt_siswa->execute([
         ':nama_lengkap' => $nama_lengkap,
         ':alamat_rumah' => $alamat_rumah,
+        ':jenjang' => $jenjang_siswa,
+        ':kategori_sekolah' => $kategori_sek,
         ':sekolah_asal' => $sekolah_asal,
         ':kelas' => $kelas,
         ':agama' => $agama,
@@ -276,7 +322,7 @@ try {
 
     // Periksa pendaftaran terbaru
     $stmt_pendaftaran = $pdo->prepare("
-        SELECT id_pendaftaran
+        SELECT id_pendaftaran, id_paket
         FROM pendaftaran
         WHERE id_siswa = :id_siswa
         ORDER BY id_pendaftaran DESC
@@ -290,29 +336,51 @@ try {
 
     $pendaftaran = $stmt_pendaftaran->fetch(PDO::FETCH_ASSOC);
 
+    // Paket wajib valid dan aktif
+    $stmt_paket = $pdo->prepare("
+        SELECT id_paket, nama_paket, harga
+        FROM paket_belajar
+        WHERE id_paket = :id_paket
+          AND LOWER(status) = 'aktif'
+        LIMIT 1
+    ");
+
+    $stmt_paket->execute([
+        ':id_paket' => $id_paket
+    ]);
+
+    $paketRow = $stmt_paket->fetch(PDO::FETCH_ASSOC);
+    if (!$paketRow) {
+        throw new Exception(
+            'Paket belajar tidak ditemukan atau tidak aktif.'
+        );
+    }
+
+    $jenis_program = derive_program_by_paket($paketRow['nama_paket']);
+
+    if ($id_jadwal_pilih && $id_jadwal_pilih > 0) {
+        $stmt_j = $pdo->prepare("
+            SELECT j.hari, j.jam_mulai
+            FROM jadwal j
+            INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+            WHERE j.id_jadwal = :id_jadwal
+              AND k.id_paket = :id_paket
+              AND j.status_jadwal = 'Aktif'
+              AND k.status_kelas = 'Aktif'
+            LIMIT 1
+        ");
+        $stmt_j->execute([':id_jadwal' => $id_jadwal_pilih, ':id_paket' => $id_paket]);
+        if ($jRow = $stmt_j->fetch(PDO::FETCH_ASSOC)) {
+            $pilihan_hari = $jRow['hari'];
+            $pilihan_jam = substr((string)$jRow['jam_mulai'], 0, 5);
+        }
+    }
+
     // Update pendaftaran jika datanya ada
     if ($pendaftaran) {
 
         $id_pendaftaran = (int)$pendaftaran['id_pendaftaran'];
-
-        // Paket wajib valid dan aktif
-        $stmt_paket = $pdo->prepare("
-            SELECT id_paket
-            FROM paket_belajar
-            WHERE id_paket = :id_paket
-              AND status = 'aktif'
-            LIMIT 1
-        ");
-
-        $stmt_paket->execute([
-            ':id_paket' => $id_paket
-        ]);
-
-        if (!$stmt_paket->fetch(PDO::FETCH_ASSOC)) {
-            throw new Exception(
-                'Paket belajar tidak ditemukan atau tidak aktif.'
-            );
-        }
+        $id_paket_lama = (int)$pendaftaran['id_paket'];
 
         $stmt_update_pendaftaran = $pdo->prepare("
             UPDATE pendaftaran SET
@@ -335,62 +403,96 @@ try {
             ':id_pendaftaran' => $id_pendaftaran
         ]);
 
-    } else {
+        if ($id_paket_lama !== $id_paket) {
+            // Hanya lepas kelas untuk paket lama jika siswa tidak punya pendaftaran lain pada paket lama tersebut
+            $stmtOther = $pdo->prepare("
+                SELECT COUNT(*) FROM pendaftaran
+                WHERE id_siswa = :id_siswa
+                  AND id_paket = :id_paket_lama
+                  AND id_pendaftaran <> :id_pendaftaran
+                  AND status_pendaftaran <> 'Ditolak'
+            ");
+            $stmtOther->execute([
+                ':id_siswa'       => $id_siswa,
+                ':id_paket_lama'  => $id_paket_lama,
+                ':id_pendaftaran' => $id_pendaftaran,
+            ]);
+            if ((int)$stmtOther->fetchColumn() === 0) {
+                $pdo->prepare("
+                    DELETE ak FROM anggota_kelas ak
+                    INNER JOIN kelas k ON k.id_kelas = ak.id_kelas
+                    WHERE ak.id_siswa = :id_siswa
+                      AND k.id_paket = :id_paket_lama
+                ")->execute([
+                    ':id_siswa'      => $id_siswa,
+                    ':id_paket_lama' => $id_paket_lama,
+                ]);
+            }
 
-        // Jika belum memiliki pendaftaran, buat pendaftaran baru
-        $stmt_paket = $pdo->prepare("
-            SELECT id_paket
-            FROM paket_belajar
-            WHERE id_paket = :id_paket
-              AND status = 'aktif'
-            LIMIT 1
-        ");
+            // Sinkronkan tagihan bulanan yang belum dibayar dengan paket & nominal terbaru
+            $pdo->prepare("
+                UPDATE tagihan
+                SET id_paket = :id_paket,
+                    nominal = :nominal,
+                    keterangan = CONCAT('Tagihan Bulanan (', periode_tagihan, ') - ', :nama_paket)
+                WHERE id_pendaftaran = :id_pendaftaran
+                  AND jenis_tagihan = 'Bulanan'
+                  AND status_tagihan = 'Belum Dibayar'
+            ")->execute([
+                ':id_paket'       => $id_paket,
+                ':nominal'        => (float)$paketRow['harga'],
+                ':nama_paket'     => $paketRow['nama_paket'],
+                ':id_pendaftaran' => $id_pendaftaran,
+            ]);
 
-        $stmt_paket->execute([
-            ':id_paket' => $id_paket
-        ]);
-
-        if (!$stmt_paket->fetch(PDO::FETCH_ASSOC)) {
-            throw new Exception(
-                'Paket belajar tidak ditemukan atau tidak aktif.'
+            notify_siswa(
+                $pdo,
+                $id_siswa,
+                'Perubahan Paket Belajar',
+                'Paket belajar Anda telah diperbarui menjadi ' . $paketRow['nama_paket'] . ' (' . $jenis_program . ') dengan jadwal pilihan ' . $pilihan_hari . ' ' . substr($pilihan_jam, 0, 5) . ' WITA.'
             );
         }
 
-        $nomor_registrasi = 'REG-' .
-            date('Ymd') . '-' .
-            strtoupper(bin2hex(random_bytes(3)));
+    } else {
+
+        // Jika belum memiliki pendaftaran, buat pendaftaran baru
+        $nomor_registrasi = generate_entity_code($pdo, 'pendaftaran');
 
         $stmt_buat_pendaftaran = $pdo->prepare("
             INSERT INTO pendaftaran (
                 nomor_registrasi,
                 id_siswa,
                 id_paket,
+                periode,
                 tanggal_pendaftaran,
                 jenis_program,
                 pilihan_hari,
                 pilihan_jam,
                 biaya_pendaftaran,
-                status_pendaftaran
+                status_pendaftaran,
+                status_dokumen
             ) VALUES (
                 :nomor_registrasi,
                 :id_siswa,
                 :id_paket,
+                :periode,
                 :tanggal_pendaftaran,
                 :jenis_program,
                 :pilihan_hari,
                 :pilihan_jam,
                 220000,
-                'Menunggu'
+                'Menunggu',
+                'Belum Diunggah'
             )
         ");
 
+        $tglBuat = $tanggal_pendaftaran !== '' ? $tanggal_pendaftaran : date('Y-m-d');
         $stmt_buat_pendaftaran->execute([
             ':nomor_registrasi' => $nomor_registrasi,
             ':id_siswa' => $id_siswa,
             ':id_paket' => $id_paket,
-            ':tanggal_pendaftaran' => $tanggal_pendaftaran !== ''
-                ? $tanggal_pendaftaran
-                : date('Y-m-d'),
+            ':periode' => substr($tglBuat, 0, 7) ?: date('Y-m'),
+            ':tanggal_pendaftaran' => $tglBuat,
             ':jenis_program' => $jenis_program,
             ':pilihan_hari' => $pilihan_hari,
             ':pilihan_jam' => $pilihan_jam

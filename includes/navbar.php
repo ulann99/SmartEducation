@@ -12,7 +12,6 @@ if (!defined('BASEPATH')) {
 require_once __DIR__ . '/../config/helper.php';
 
 $current_user = current_user();
-$flash = get_flash();
 
 $nama_user = $current_user['nama_lengkap'] ?? 'Administrator';
 $role_user = $current_user['role'] ?? 'admin';
@@ -127,7 +126,7 @@ $label_role = ($role_user === 'superadmin')
                         <li>
                             <a
                                 class="dropdown-item py-2"
-                                href="<?= base_url('modules/siswa/datapribadi.php'); ?>"
+                                href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=profil'); ?>"
                             >
                                 <i class="bi bi-person me-2 text-primary"></i>
                                 Data Pribadi
@@ -145,38 +144,6 @@ $label_role = ($role_user === 'superadmin')
     </header>
 
     <main class="content-body">
-
-        <?php if ($flash): ?>
-
-            <div
-                class="alert alert-<?= htmlspecialchars($flash['type'], ENT_QUOTES, 'UTF-8'); ?> alert-dismissible fade show shadow-sm rounded-3 border-0 d-flex align-items-center"
-                role="alert"
-            >
-
-                <i class="bi bi-<?= (
-                    $flash['type'] === 'success'
-                    ? 'check-circle-fill text-success'
-                    : (
-                        $flash['type'] === 'danger'
-                        ? 'exclamation-octagon-fill text-danger'
-                        : 'info-circle-fill text-info'
-                    )
-                ); ?> fs-5 me-2"></i>
-
-                <div class="flex-grow-1">
-                    <?= htmlspecialchars($flash['message'], ENT_QUOTES, 'UTF-8'); ?>
-                </div>
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Close"
-                ></button>
-
-            </div>
-
-        <?php endif; ?>
 
 <style>
 /* NAVBAR */

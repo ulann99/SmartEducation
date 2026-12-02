@@ -9,7 +9,7 @@ define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('rfm', 'manage');
 
 // ========================================
 // 1. HANYA MENERIMA PERMINTAAN POST
@@ -102,22 +102,19 @@ try {
             s.id_siswa,
             s.nama_lengkap,
 
-            COUNT(DISTINCT p.id_pembayaran)
+            COUNT(DISTINCT t.id_tagihan)
                 AS jumlah_tagihan,
 
             COALESCE(
-                SUM(p.jumlah_bayar),
+                SUM(t.nominal),
                 0
             ) AS total_tagihan
 
         FROM siswa s
 
-        LEFT JOIN pendaftaran pd
-            ON s.id_siswa = pd.id_siswa
-
-        LEFT JOIN pembayaran p
-            ON pd.id_pendaftaran = p.id_pendaftaran
-            AND p.status_pembayaran = 'Menunggu'
+        LEFT JOIN tagihan t
+            ON s.id_siswa = t.id_siswa
+            AND t.status_tagihan IN ('Belum Dibayar', 'Menunggu Verifikasi')
 
         WHERE s.id_siswa = :id_siswa
 
@@ -153,7 +150,7 @@ try {
 
         set_flash(
             'warning',
-            'Pengingat tidak dibuat karena siswa tidak memiliki pembayaran berstatus Menunggu.'
+            'Pengingat tidak dibuat karena siswa tidak memiliki tagihan yang belum dibayar.'
         );
 
         header(

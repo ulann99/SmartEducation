@@ -1,4 +1,3 @@
-```php
 <?php
 /**
  * PROFIL AKUN ADMIN
@@ -15,6 +14,7 @@ if (!defined('BASEPATH')) {
     define('BASEPATH', $root);
 }
 
+require_once $root . '/config/database.php';
 require_once $root . '/config/helper.php';
 
 $current_user = current_user();
@@ -25,6 +25,16 @@ if (!$current_user) {
 }
 
 $page_title = "Profil Akun";
+
+$kode_user_profile = $current_user['kode_user'] ?? '';
+if ($kode_user_profile === '' && !empty($current_user['id_user'])) {
+    $stmtKu = $pdo->prepare("SELECT kode_user FROM users WHERE id_user = ? LIMIT 1");
+    $stmtKu->execute([(int)$current_user['id_user']]);
+    $kode_user_profile = (string)($stmtKu->fetchColumn() ?: '');
+}
+if ($kode_user_profile === '') {
+    $kode_user_profile = 'U' . str_pad((string)($current_user['id_user'] ?? 0), 3, '0', STR_PAD_LEFT);
+}
 
 $nama_user = $current_user['nama_lengkap']
     ?? $_SESSION['nama_lengkap']
@@ -79,6 +89,10 @@ $inisial = strtoupper(substr(trim($nama_user), 0, 1));
                 <h4><?= htmlspecialchars($nama_user, ENT_QUOTES, 'UTF-8'); ?></h4>
 
                 <span class="profile-role-badge">
+                    <i class="bi bi-upc-scan"></i>
+                    <?= htmlspecialchars($kode_user_profile, ENT_QUOTES, 'UTF-8'); ?>
+                </span>
+                <span class="profile-role-badge ms-1">
                     <i class="bi bi-shield-check"></i>
                     <?= htmlspecialchars($label_role, ENT_QUOTES, 'UTF-8'); ?>
                 </span>
@@ -471,4 +485,3 @@ $inisial = strtoupper(substr(trim($nama_user), 0, 1));
 </style>
 
 <?php require_once $root . '/includes/footer.php'; ?>
-```

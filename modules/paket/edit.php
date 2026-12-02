@@ -12,13 +12,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_login();
-
-// Hak akses
-if (!in_array($_SESSION['role'] ?? '', ['superadmin', 'admin'], true)) {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('paket', 'manage');
 
 // Hanya menerima POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -69,16 +63,22 @@ if (mb_strlen($nama_paket) > 100) {
 }
 
 try {
+    $pdo->beginTransaction();
+
     // Periksa apakah paket tersedia
     $cek = $pdo->prepare("
-        SELECT id_paket
+        SELECT id_paket, nama_paket, harga, status
         FROM paket_belajar
         WHERE id_paket = ?
+        LIMIT 1
+        FOR UPDATE
     ");
 
     $cek->execute([$id]);
+    $paketLama = $cek->fetch(PDO::FETCH_ASSOC);
 
-    if (!$cek->fetch(PDO::FETCH_ASSOC)) {
+    if (!$paketLama) {
+        $pdo->rollBack();
         set_flash('danger', 'Paket belajar tidak ditemukan.');
         header('Location: ' . base_url('modules/paket/index.php'));
         exit;
@@ -105,9 +105,61 @@ try {
         ':id' => $id
     ]);
 
-    set_flash('success', 'Paket belajar berhasil diperbarui.');
+    $catatan = [];
+
+    // Sinkronkan tagihan bulanan yang belum dibayar jika harga atau nama paket berubah
+    if (abs((float)$paketLama['harga'] - (float)$harga) > 0.01 || $paketLama['nama_paket'] !== $nama_paket) {
+        $stmtSyncTag = $pdo->prepare("
+            UPDATE tagihan
+            SET nominal = :harga,
+                keterangan = CONCAT('Tagihan Bulanan (', periode_tagihan, ') - ', :nama_paket)
+            WHERE id_paket = :id_paket
+              AND jenis_tagihan = 'Bulanan'
+              AND status_tagihan = 'Belum Dibayar'
+        ");
+        $stmtSyncTag->execute([
+            ':harga'      => (float)$harga,
+            ':nama_paket' => $nama_paket,
+            ':id_paket'   => $id,
+        ]);
+        if ($stmtSyncTag->rowCount() > 0) {
+            $catatan[] = $stmtSyncTag->rowCount() . ' tagihan bulanan belum dibayar ikut disinkronkan';
+        }
+    }
+
+    // Sinkronkan jenis_program pada pendaftaran jika sifat paket berubah
+    $progBaru = derive_program_by_paket($nama_paket);
+    $pdo->prepare("
+        UPDATE pendaftaran
+        SET jenis_program = :program
+        WHERE id_paket = :id_paket
+          AND status_pendaftaran = 'Menunggu'
+    ")->execute([
+        ':program'  => $progBaru,
+        ':id_paket' => $id,
+    ]);
+
+    if ($status === 'nonaktif') {
+        $cekKelasAktif = $pdo->prepare("SELECT COUNT(*) FROM kelas WHERE id_paket = ? AND status_kelas = 'Aktif'");
+        $cekKelasAktif->execute([$id]);
+        $jmlKls = (int)$cekKelasAktif->fetchColumn();
+        if ($jmlKls > 0) {
+            $catatan[] = 'masih terdapat ' . $jmlKls . ' kelas aktif yang terhubung dengan paket ini';
+        }
+    }
+
+    $pdo->commit();
+
+    $msg = 'Paket belajar berhasil diperbarui.';
+    if (!empty($catatan)) {
+        $msg .= ' (' . implode('; ', $catatan) . ').';
+    }
+    set_flash('success', $msg);
 
 } catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     set_flash('danger', 'Paket belajar gagal diperbarui. Silakan coba kembali.');
 }
 

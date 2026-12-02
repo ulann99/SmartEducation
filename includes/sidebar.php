@@ -18,7 +18,7 @@ $dash_url = ($role === 'superadmin')
     ? 'dashboard_superadmin.php'
     : (($role === 'admin')
         ? 'dashboard.php'
-        : 'dashboard_siswa.php');
+        : 'portal_siswa/dashboard_siswa.php');
 ?>
 
 <aside class="app-sidebar">
@@ -57,86 +57,126 @@ $dash_url = ($role === 'superadmin')
                 <span>Dashboard</span>
             </a>
 
-            <!-- MENU KHUSUS SUPER ADMIN -->
-            <?php if ($role === 'superadmin'): ?>
+            <!-- MENU PENGELOLAAN SISTEM (RBAC) -->
+            <?php if (has_permission('users', 'view') || has_permission('administrator', 'view') || has_permission('hak_akses', 'view')): ?>
 
                 <div class="sidebar-section-title">
                     Pengelolaan Sistem
                 </div>
 
+                <?php if (has_permission('users', 'view')): ?>
                 <a href="<?= base_url('modules/users/index.php') ?>"
                    class="sidebar-link <?= ($current_page === 'users') ? 'active' : '' ?>">
                     <i class="bi bi-people"></i>
                     <span>Manajemen Pengguna</span>
                 </a>
+                <?php endif; ?>
 
+                <?php if (has_permission('administrator', 'view')): ?>
                 <a href="<?= base_url('modules/users/administrator.php') ?>"
                    class="sidebar-link <?= ($current_page === 'administrator') ? 'active' : '' ?>">
                     <i class="bi bi-person-gear"></i>
                     <span>Manajemen Administrator</span>
                 </a>
+                <?php endif; ?>
 
+                <?php if (has_permission('hak_akses', 'view')): ?>
                 <a href="<?= base_url('modules/users/hak_akses.php') ?>"
                    class="sidebar-link <?= ($current_page === 'hak_akses') ? 'active' : '' ?>">
-                    <i class="bi bi-gear"></i>
+                    <i class="bi bi-shield-lock"></i>
                     <span>Pengaturan Hak Akses</span>
                 </a>
+                <?php endif; ?>
+
+                <?php if (has_permission('pengaturan', 'view')): ?>
+                <a href="<?= base_url('modules/pengaturan/index.php') ?>"
+                   class="sidebar-link <?= ($current_page === 'pengaturan') ? 'active' : '' ?>">
+                    <i class="bi bi-sliders"></i>
+                    <span>Pengaturan Sistem</span>
+                </a>
+                <?php endif; ?>
 
             <?php endif; ?>
 
+            <?php if (has_permission('siswa', 'view')): ?>
             <a href="<?= base_url('modules/siswa/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'siswa') ? 'active' : '' ?>">
                 <i class="bi bi-person"></i>
                 <span>Data Siswa</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('pendaftaran', 'view')): ?>
+            <a href="<?= base_url('modules/pendaftaran/index.php') ?>"
+               class="sidebar-link <?= ($current_page === 'pendaftaran') ? 'active' : '' ?>">
+                <i class="bi bi-clipboard-check"></i>
+                <span>Data Pendaftaran</span>
+            </a>
+            <?php endif; ?>
+
+            <?php if (has_permission('paket', 'view')): ?>
             <a href="<?= base_url('modules/paket/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'paket') ? 'active' : '' ?>">
                 <i class="bi bi-journal"></i>
                 <span>Paket Belajar</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('tutor', 'view')): ?>
             <a href="<?= base_url('modules/tutor/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'tutor') ? 'active' : '' ?>">
                 <i class="bi bi-person-badge"></i>
                 <span>Data Tutor</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('ruangan', 'view')): ?>
             <a href="<?= base_url('modules/ruangan/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'ruangan') ? 'active' : '' ?>">
                 <i class="bi bi-door-closed"></i>
                 <span>Ruangan</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('kelas', 'view')): ?>
             <a href="<?= base_url('modules/kelas/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'kelas') ? 'active' : '' ?>">
                 <i class="bi bi-house-door"></i>
                 <span>Kelas</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('pembayaran', 'view')): ?>
             <a href="<?= base_url('modules/pembayaran/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'pembayaran') ? 'active' : '' ?>">
                 <i class="bi bi-wallet"></i>
                 <span>Pembayaran</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('rfm', 'view')): ?>
             <a href="<?= base_url('modules/rfm/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'rfm') ? 'active' : '' ?>">
                 <i class="bi bi-bar-chart"></i>
                 <span>Analisis RFM</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('penjadwalan', 'view')): ?>
             <a href="<?= base_url('modules/jadwal/index.php') ?>"
                class="sidebar-link <?= ($current_page === 'penjadwalan') ? 'active' : '' ?>">
                 <i class="bi bi-clock"></i>
                 <span>Penjadwalan Otomatis</span>
             </a>
+            <?php endif; ?>
 
+            <?php if (has_permission('informasi_jadwal', 'view')): ?>
             <a href="<?= base_url('modules/jadwal/informasi.php') ?>"
                class="sidebar-link <?= ($current_page === 'informasi_jadwal') ? 'active' : '' ?>">
                 <i class="bi bi-calendar3"></i>
                 <span>Informasi Jadwal</span>
             </a>
+            <?php endif; ?>
 
         <?php elseif ($role === 'siswa' || $role === 'siswa_orang_tua'): ?>
 
@@ -145,7 +185,7 @@ $dash_url = ($role === 'superadmin')
                 Menu Utama
             </div>
 
-            <a href="<?= base_url('dashboard_siswa.php') ?>"
+            <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=dashboard') ?>"
                class="sidebar-link <?= ($current_page === 'dashboard') ? 'active' : '' ?>">
                 <i class="bi bi-house"></i>
                 <span>Dashboard</span>
@@ -155,34 +195,22 @@ $dash_url = ($role === 'superadmin')
                 Informasi Siswa
             </div>
 
-            <a href="<?= base_url('modules/siswa/datapribadi.php') ?>"
+            <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=profil') ?>"
                class="sidebar-link <?= ($current_page === 'datapribadi') ? 'active' : '' ?>">
                 <i class="bi bi-person"></i>
                 <span>Data Pribadi</span>
             </a>
 
-            <a href="<?= base_url('modules/siswa/paketbelajar.php') ?>"
-               class="sidebar-link <?= ($current_page === 'paketbelajar') ? 'active' : '' ?>">
-                <i class="bi bi-journal"></i>
-                <span>Paket Belajar</span>
-            </a>
-
-            <a href="<?= base_url('modules/siswa/jadwal.php') ?>"
+            <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=jadwal') ?>"
                class="sidebar-link <?= ($current_page === 'jadwal') ? 'active' : '' ?>">
                 <i class="bi bi-calendar3"></i>
                 <span>Informasi Jadwal</span>
             </a>
 
-            <a href="<?= base_url('modules/siswa/pembayaran.php') ?>"
-               class="sidebar-link <?= ($current_page === 'pembayaran_siswa') ? 'active' : '' ?>">
+            <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=pembayaran') ?>"
+               class="sidebar-link <?= ($current_page === 'pembayaran_siswa' || $current_page === 'pembayaran' || $current_page === 'riwayatpembayaran') ? 'active' : '' ?>">
                 <i class="bi bi-wallet"></i>
-                <span>Pembayaran</span>
-            </a>
-
-            <a href="<?= base_url('modules/siswa/riwayatpembayaran.php') ?>"
-               class="sidebar-link <?= ($current_page === 'riwayatpembayaran') ? 'active' : '' ?>">
-                <i class="bi bi-receipt"></i>
-                <span>Riwayat Pembayaran</span>
+                <span>Tagihan &amp; Pembayaran</span>
             </a>
 
         <?php endif; ?>

@@ -1,4 +1,3 @@
-
 <?php
 /**
  * HAPUS PAKET BELAJAR
@@ -12,17 +11,12 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_login();
+require_permission('paket', 'manage');
 
-// Hak akses
-if (!in_array($_SESSION['role'] ?? '', ['superadmin', 'admin'], true)) {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+$redirect = base_url('modules/paket/index.php');
 
-// Hanya menerima POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ' . base_url('modules/paket/index.php'));
+    header('Location: ' . $redirect);
     exit;
 }
 
@@ -32,78 +26,65 @@ if (
     !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
 ) {
     set_flash('danger', 'Permintaan tidak valid. Silakan coba kembali.');
-    header('Location: ' . base_url('modules/paket/index.php'));
+    header('Location: ' . $redirect);
     exit;
 }
 
-// Validasi ID
-$id = filter_var($_POST['id_paket'] ?? null, FILTER_VALIDATE_INT);
+$id_paket = filter_var($_POST['id_paket'] ?? null, FILTER_VALIDATE_INT);
 
-if (!$id) {
-    set_flash('danger', 'ID paket tidak valid.');
-    header('Location: ' . base_url('modules/paket/index.php'));
+if (!$id_paket || $id_paket <= 0) {
+    set_flash('danger', 'ID paket belajar tidak valid.');
+    header('Location: ' . $redirect);
     exit;
 }
 
 try {
-    // Periksa paket
-    $stmt = $pdo->prepare("
-        SELECT id_paket, nama_paket
-        FROM paket_belajar
-        WHERE id_paket = ?
-    ");
-
-    $stmt->execute([$id]);
+    // Pastikan paket tersedia
+    $stmt = $pdo->prepare("SELECT id_paket, nama_paket FROM paket_belajar WHERE id_paket = :id LIMIT 1");
+    $stmt->execute([':id' => $id_paket]);
     $paket = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$paket) {
-        set_flash('danger', 'Paket belajar tidak ditemukan.');
-        header('Location: ' . base_url('modules/paket/index.php'));
+        set_flash('danger', 'Data paket belajar tidak ditemukan.');
+        header('Location: ' . $redirect);
         exit;
     }
 
-    // Periksa apakah paket masih digunakan pendaftaran
-    $cek = $pdo->prepare("
-        SELECT COUNT(*)
-        FROM pendaftaran
-        WHERE id_paket = ?
-    ");
+    // Periksa relasi pada tabel pendaftaran (siswa)
+    $cekPendaftaran = $pdo->prepare("SELECT COUNT(*) FROM pendaftaran WHERE id_paket = :id");
+    $cekPendaftaran->execute([':id' => $id_paket]);
+    $jmlPendaftaran = (int) $cekPendaftaran->fetchColumn();
 
-    $cek->execute([$id]);
-    $jumlahPendaftaran = (int) $cek->fetchColumn();
+    // Periksa relasi pada tabel kelas
+    $cekKelas = $pdo->prepare("SELECT COUNT(*) FROM kelas WHERE id_paket = :id");
+    $cekKelas->execute([':id' => $id_paket]);
+    $jmlKelas = (int) $cekKelas->fetchColumn();
 
-    if ($jumlahPendaftaran > 0) {
-
+    if ($jmlPendaftaran > 0 || $jmlKelas > 0) {
+        $alasan = [];
+        if ($jmlPendaftaran > 0) {
+            $alasan[] = $jmlPendaftaran . ' pendaftaran siswa';
+        }
+        if ($jmlKelas > 0) {
+            $alasan[] = $jmlKelas . ' kelas';
+        }
         set_flash(
             'danger',
-            'Paket tidak dapat dihapus karena sudah digunakan oleh ' .
-            $jumlahPendaftaran .
-            ' data pendaftaran. Ubah status paket menjadi Nonaktif jika tidak ingin digunakan lagi.'
+            'Paket belajar "' . $paket['nama_paket'] . '" tidak dapat dihapus karena masih digunakan oleh ' .
+            implode(' dan ', $alasan) . '. Ubah status paket menjadi Non-Aktif jika tidak ingin ditawarkan lagi.'
         );
-
-    } else {
-
-        // Hapus jika belum memiliki relasi pendaftaran
-        $hapus = $pdo->prepare("
-            DELETE FROM paket_belajar
-            WHERE id_paket = ?
-        ");
-
-        $hapus->execute([$id]);
-
-        set_flash(
-            'success',
-            'Paket ' . $paket['nama_paket'] . ' berhasil dihapus.'
-        );
+        header('Location: ' . $redirect);
+        exit;
     }
 
-} catch (PDOException $e) {
+    $hapus = $pdo->prepare("DELETE FROM paket_belajar WHERE id_paket = :id");
+    $hapus->execute([':id' => $id_paket]);
 
-    set_flash(
-        'danger',
-        'Paket gagal dihapus karena masih memiliki data terkait.'
-    );
+    set_flash('success', 'Paket belajar "' . $paket['nama_paket'] . '" berhasil dihapus.');
+} catch (PDOException $e) {
+    error_log('Hapus paket error: ' . $e->getMessage());
+    set_flash('danger', 'Paket belajar gagal dihapus karena masih memiliki relasi atau transaksi terkait.');
 }
 
-header('Location: ' . base_url('modules/paket/index.php'));
+header('Location: ' . $redirect);
 exit;

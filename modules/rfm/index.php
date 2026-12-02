@@ -1,3 +1,4 @@
+
 <?php
 ini_set('display_errors', '1');
 ini_set('display_startup_errors', '1');
@@ -11,12 +12,14 @@ error_reporting(E_ALL);
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('rfm', 'monitor');
 
 $current_page = 'rfm';
 $page_title = 'Analisis RFM & Segmentasi Siswa';
 
 $periode = trim($_GET['periode'] ?? 'Semua Waktu');
+$req_page_rfm = (int)($_GET['page'] ?? 1);
+$per_page_rfm = 10;
 
 /* =====================================================
    PEMETAAN NAMA SEGMENTASI
@@ -29,7 +32,7 @@ $segment_mapping = [
     'Promising'            => 'Berpotensi Berkembang',
     'Recent Customers'     => 'Siswa Baru Aktif',
     'At Risk'              => 'Berisiko',
-    'Hibernating'          => 'Tidak Aktif',
+    'Hibernating'           => 'Tidak Aktif',
     'Pembayar Rutin'       => 'Pembayar Rutin',
     'Perlu Pengingat'      => 'Perlu Pengingat',
     'Berisiko'             => 'Berisiko',
@@ -54,6 +57,7 @@ $segment_colors = [
 $sql = "
     SELECT
         r.*,
+        s.kode_siswa,
         s.nama_lengkap AS nama_siswa,
         paket.nama_paket,
         COALESCE(tagihan.jumlah_belum_lunas, 0) AS jumlah_belum_lunas,
@@ -81,18 +85,15 @@ $sql = "
 
     LEFT JOIN (
         SELECT
-            pd2.id_siswa,
-            COUNT(pb2.id_pembayaran) AS jumlah_belum_lunas,
-            SUM(pb2.jumlah_bayar) AS total_belum_lunas
+            t2.id_siswa,
+            COUNT(t2.id_tagihan) AS jumlah_belum_lunas,
+            SUM(t2.nominal) AS total_belum_lunas
 
-        FROM pendaftaran pd2
+        FROM tagihan t2
 
-        INNER JOIN pembayaran pb2
-            ON pb2.id_pendaftaran = pd2.id_pendaftaran
+        WHERE t2.status_tagihan IN ('Belum Dibayar', 'Menunggu Verifikasi')
 
-        WHERE pb2.status_pembayaran = 'Menunggu'
-
-        GROUP BY pd2.id_siswa
+        GROUP BY t2.id_siswa
     ) tagihan
         ON tagihan.id_siswa = r.id_siswa
 
@@ -101,12 +102,21 @@ $sql = "
     ORDER BY
         r.total_rfm_score DESC,
         r.monetary_amount DESC
+    LIMIT :lim OFFSET :off
 ";
 
+$stmtStatsRfm = $pdo->prepare("SELECT segmentasi, r_score, f_score, m_score, tanggal_analisis FROM analisis_rfm WHERE periode_analisis = :periode ORDER BY id_rfm DESC");
+$stmtStatsRfm->execute([':periode' => $periode]);
+$rfm_stats_all = $stmtStatsRfm->fetchAll(PDO::FETCH_ASSOC);
+
+$total_siswa = count($rfm_stats_all);
+$pg_rfm = paginate_params($total_siswa, $per_page_rfm, $req_page_rfm);
+
 $stmt = $pdo->prepare($sql);
-$stmt->execute([
-    ':periode' => $periode
-]);
+$stmt->bindValue(':periode', $periode);
+$stmt->bindValue(':lim', $pg_rfm['per_page'], PDO::PARAM_INT);
+$stmt->bindValue(':off', $pg_rfm['offset'], PDO::PARAM_INT);
+$stmt->execute();
 
 $rfm_data = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -114,15 +124,13 @@ $rfm_data = $stmt->fetchAll(PDO::FETCH_ASSOC);
    STATISTIK DAN GRAFIK
 ===================================================== */
 
-$total_siswa = count($rfm_data);
-
 $sum_r = 0;
 $sum_f = 0;
 $sum_m = 0;
 
 $segment_counts = [];
 
-foreach ($rfm_data as $row) {
+foreach ($rfm_stats_all as $row) {
 
     $nama_segment = $segment_mapping[$row['segmentasi']]
         ?? $row['segmentasi'];
@@ -545,6 +553,7 @@ $chart_labels = array_keys($segment_counts);
 $chart_values = array_values($segment_counts);
 ?>
 
+
 <div class="rfm-page">
 
     <!-- HEADER HALAMAN -->
@@ -552,13 +561,11 @@ $chart_values = array_values($segment_counts);
 
         <div>
             <h1>
-                <i class="bi bi-bar-chart-line me-2"></i>
-                Analisis RFM &amp; Segmentasi Siswa
+              
             </h1>
 
             <p>
-                Analisis pola pembayaran siswa berdasarkan Recency,
-                Frequency, dan Monetary.
+    
             </p>
         </div>
 
@@ -589,9 +596,15 @@ $chart_values = array_values($segment_counts);
 
     <!-- FILTER PERIODE -->
     <div class="rfm-filter-card">
-
+        <?php $can_manage_rfm = has_permission('rfm', 'manage'); ?>
         <form method="GET"
-              action="<?= base_url('modules/rfm/hitung.php') ?>">
+              action="<?= $can_manage_rfm ? base_url('modules/rfm/hitung.php') : base_url('modules/rfm/index.php') ?>"
+              <?php if ($can_manage_rfm): ?>
+              data-confirm="Jalankan perhitungan ulang Analisis RFM untuk periode yang dipilih? Hasil analisis sebelumnya pada periode ini akan diperbarui."
+              data-confirm-title="Konfirmasi Hitung RFM"
+              data-confirm-ok="Ya, Hitung RFM"
+              data-confirm-icon="question"
+              <?php endif; ?>>
 
             <div class="row align-items-end g-3">
 
@@ -951,7 +964,7 @@ $chart_values = array_values($segment_counts);
 
                     <?php else: ?>
 
-                        <?php $no = 1; ?>
+                        <?php $no = $pg_rfm['start_item']; ?>
 
                         <?php foreach ($rfm_data as $row): ?>
 
@@ -976,7 +989,7 @@ $chart_values = array_values($segment_counts);
                                     </div>
 
                                     <div class="student-nis">
-                                        ID Siswa: #<?= (int) $row['id_siswa'] ?>
+                                        ID Siswa: <?= htmlspecialchars($row['kode_siswa'] ?: ('S' . str_pad((string)$row['id_siswa'], 3, '0', STR_PAD_LEFT)), ENT_QUOTES, 'UTF-8') ?>
                                     </div>
                                 </td>
 
@@ -990,7 +1003,13 @@ $chart_values = array_values($segment_counts);
                                     </span>
 
                                     <div class="rfm-score-detail">
-                                        <?= (int) $row['recency_days'] ?> hari
+                                        <?php if ($row['recency_days'] === null): ?>
+                                            <span class="text-danger">
+                                                Belum pernah membayar
+                                            </span>
+                                        <?php else: ?>
+                                            <?= (int) $row['recency_days'] ?> hari
+                                        <?php endif; ?>
                                     </div>
                                 </td>
 
@@ -1046,7 +1065,7 @@ $chart_values = array_values($segment_counts);
                                         </a>
 
                                         <?php if ($jumlah_belum_lunas > 0): ?>
-
+                                            <?php if ($can_manage_rfm): ?>
                                             <!-- TOMBOL MEMBUKA MODAL PENGINGAT -->
                                             <button type="button"
                                                     class="rfm-btn rfm-btn-primary rfm-btn-small"
@@ -1062,6 +1081,7 @@ $chart_values = array_values($segment_counts);
                                                 Kirim Pengingat
 
                                             </button>
+                                            <?php endif; ?>
 
                                             <small class="text-warning">
                                                 <?= $jumlah_belum_lunas ?> tagihan ·
@@ -1084,6 +1104,12 @@ $chart_values = array_values($segment_counts);
                 </table>
 
             </div>
+
+            <?php if ($pg_rfm['total_rows'] > 0): ?>
+                <div class="p-3 border-top bg-white">
+                    <?= render_pagination($pg_rfm['total_rows'], $pg_rfm['per_page'], $pg_rfm['current'], ['periode' => $periode]); ?>
+                </div>
+            <?php endif; ?>
 
         </div>
     </div>

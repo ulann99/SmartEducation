@@ -13,13 +13,8 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-// Keamanan halaman
-require_login();
-
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+// Keamanan halaman berbasis RBAC
+require_permission('users', 'manage');
 
 // Informasi pengguna yang login
 $current_user = current_user();
@@ -32,26 +27,25 @@ if (empty($_SESSION['csrf_token'])) {
 // Filter pencarian
 $keyword = trim($_GET['search'] ?? '');
 $filter_role = trim($_GET['role'] ?? '');
+$page_num = max(1, (int)($_GET['page'] ?? 1));
+$per_page = 10;
 
-$allowed_roles = ['superadmin', 'admin', 'siswa'];
+$allowed_roles = ['superadmin', 'admin', 'siswa_orang_tua'];
 
 if (!in_array($filter_role, $allowed_roles, true)) {
     $filter_role = '';
 }
 
-// Query daftar pengguna
-$sql = "SELECT id, username, nama_lengkap, email, role,
-               id_siswa, created_at
-        FROM users
-        WHERE 1=1";
-
+// Query daftar pengguna dengan pagination database
+$where = " WHERE 1=1";
 $params = [];
 
 if ($keyword !== '') {
-    $sql .= " AND (
+    $where .= " AND (
         username LIKE :username
         OR nama_lengkap LIKE :nama
         OR email LIKE :email
+        OR kode_user LIKE :kode_user
     )";
 
     $search_value = '%' . $keyword . '%';
@@ -59,14 +53,25 @@ if ($keyword !== '') {
     $params[':username'] = $search_value;
     $params[':nama'] = $search_value;
     $params[':email'] = $search_value;
+    $params[':kode_user'] = $search_value;
 }
 
 if ($filter_role !== '') {
-    $sql .= " AND role = :role";
+    $where .= " AND role = :role";
     $params[':role'] = $filter_role;
 }
 
-$sql .= " ORDER BY id DESC";
+$stmtTotalRows = $pdo->prepare("SELECT COUNT(*) FROM users {$where}");
+$stmtTotalRows->execute($params);
+$total_filtered_users = (int)$stmtTotalRows->fetchColumn();
+$pgMeta = paginate_params($total_filtered_users, $per_page, $page_num);
+
+$sql = "SELECT id, kode_user, username, nama_lengkap, email, role, status,
+               id_siswa, created_at
+        FROM users
+        {$where}
+        ORDER BY id DESC
+        LIMIT " . (int)$pgMeta['per_page'] . " OFFSET " . (int)$pgMeta['offset'];
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -79,7 +84,7 @@ $stmtCount = $pdo->query("
         COUNT(*) AS total,
         SUM(role = 'superadmin') AS superadmin,
         SUM(role = 'admin') AS admin,
-        SUM(role = 'siswa') AS siswa
+        SUM(role IN ('siswa', 'siswa_orang_tua')) AS siswa
     FROM users
 ");
 
@@ -102,8 +107,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER HALAMAN -->
     <div class="users-heading">
         <div>
-            <h3>Manajemen Pengguna</h3>
-            <p>Kelola akun pengguna sistem Smart Education Parepare.</p>
+            <h3></h3>
+            <p></p>
         </div>
 
         <a href="<?= base_url('modules/users/tambah.php'); ?>"
@@ -190,8 +195,8 @@ require_once $root . '/includes/navbar.php';
                     <?= $filter_role === 'admin' ? 'selected' : ''; ?>>
                     Admin
                 </option>
-                <option value="siswa"
-                    <?= $filter_role === 'siswa' ? 'selected' : ''; ?>>
+                <option value="siswa_orang_tua"
+                    <?= $filter_role === 'siswa_orang_tua' ? 'selected' : ''; ?>>
                     Siswa/Orang Tua
                 </option>
             </select>
@@ -210,7 +215,7 @@ require_once $root . '/includes/navbar.php';
 
         <!-- INFORMASI JUMLAH DATA -->
         <div class="table-information">
-            Menampilkan <strong><?= count($users); ?></strong> akun pengguna.
+            Menampilkan <strong><?= count($users); ?></strong> dari <strong><?= number_format($total_filtered_users, 0, ',', '.'); ?></strong> akun pengguna.
         </div>
 
         <!-- TABEL -->
@@ -221,10 +226,12 @@ require_once $root . '/includes/navbar.php';
                 <thead>
                     <tr>
                         <th>No.</th>
+                        <th>ID Pengguna</th>
                         <th>Pengguna</th>
                         <th>Username</th>
                         <th>Email</th>
                         <th>Role</th>
+                        <th>Status</th>
                         <th>Tanggal Dibuat</th>
                         <th>Aksi</th>
                     </tr>
@@ -234,13 +241,15 @@ require_once $root . '/includes/navbar.php';
 
                 <?php if (!empty($users)): ?>
 
-                    <?php $no = 1; ?>
+                    <?php $no = $pgMeta['start_item']; ?>
 
                     <?php foreach ($users as $user): ?>
 
                         <tr>
 
                             <td><?= $no++; ?></td>
+
+                            <td><span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($user['kode_user'] ?? ('U' . str_pad((string)$user['id'], 3, '0', STR_PAD_LEFT))); ?></span></td>
 
                             <td>
                                 <div class="user-name">
@@ -269,18 +278,27 @@ require_once $root . '/includes/navbar.php';
                                 $roleLabel = [
                                     'superadmin' => 'Super Admin',
                                     'admin' => 'Admin',
-                                    'siswa' => 'Siswa/Orang Tua'
+                                    'siswa' => 'Siswa/Orang Tua',
+                                    'siswa_orang_tua' => 'Siswa/Orang Tua'
                                 ];
 
                                 $roleClass = [
                                     'superadmin' => 'badge-superadmin',
                                     'admin' => 'badge-admin',
-                                    'siswa' => 'badge-siswa'
+                                    'siswa' => 'badge-siswa',
+                                    'siswa_orang_tua' => 'badge-siswa'
                                 ];
                                 ?>
 
                                 <span class="role-badge <?= $roleClass[$user['role']] ?? ''; ?>">
                                     <?= $roleLabel[$user['role']] ?? htmlspecialchars($user['role']); ?>
+                                </span>
+                            </td>
+
+                            <td>
+                                <?php $is_active = ($user['status'] ?? 'Aktif') === 'Aktif'; ?>
+                                <span class="badge <?= $is_active ? 'bg-success' : 'bg-danger'; ?>">
+                                    <?= $is_active ? 'Aktif' : 'Non-Aktif'; ?>
                                 </span>
                             </td>
 
@@ -299,11 +317,30 @@ require_once $root . '/includes/navbar.php';
                                         <i class="bi bi-pencil-square"></i>
                                     </a>
 
-                                    <?php if ((int)$user['id'] !== (int)$current_user['id']): ?>
+                                    <?php if ((int)$user['id'] !== (int)$current_user['id'] && $user['role'] !== 'superadmin'): ?>
+
+                                        <form method="POST"
+                                                action="<?= base_url('modules/users/toggle_status.php'); ?>"
+                                                data-confirm="Ubah status aktif/non-aktif akun <?= htmlspecialchars($user['nama_lengkap'], ENT_QUOTES, 'UTF-8'); ?>?"
+                                                data-confirm-title="Konfirmasi Ubah Status"
+                                                data-confirm-ok="Ya, Ubah"
+                                                style="display: inline;">
+                                                <input type="hidden" name="id" value="<?= (int)$user['id']; ?>">
+                                                <input type="hidden" name="redirect" value="index">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                                <button type="submit"
+                                                        class="btn-action <?= $is_active ? 'delete' : 'edit'; ?>"
+                                                        title="<?= $is_active ? 'Nonaktifkan Akun' : 'Aktifkan Akun'; ?>">
+                                                    <i class="bi <?= $is_active ? 'bi-person-slash' : 'bi-person-check'; ?>"></i>
+                                                </button>
+                                        </form>
 
                                         <form method="POST"
                                                 action="<?= base_url('modules/users/hapus.php'); ?>"
-                                                onsubmit="return confirm('Apakah Anda yakin ingin menghapus pengguna <?= htmlspecialchars($user['nama_lengkap'], ENT_QUOTES, 'UTF-8'); ?>?');"
+                                                data-confirm="Apakah Anda yakin ingin menghapus pengguna <?= htmlspecialchars($user['nama_lengkap'], ENT_QUOTES, 'UTF-8'); ?>?"
+                                                data-confirm-title="Konfirmasi Hapus Pengguna"
+                                                data-confirm-ok="Ya, Hapus"
+                                                data-confirm-color="#dc3545"
                                                 style="display: inline;">
 
                                                 <input type="hidden" name="id"
@@ -337,7 +374,7 @@ require_once $root . '/includes/navbar.php';
                 <?php else: ?>
 
                     <tr>
-                        <td colspan="7" class="empty-data">
+                        <td colspan="9" class="empty-data">
                             <i class="bi bi-inbox"></i>
                             <strong>Data pengguna tidak ditemukan.</strong>
                             <span>Coba gunakan kata kunci atau filter lainnya.</span>
@@ -351,6 +388,8 @@ require_once $root . '/includes/navbar.php';
             </table>
 
         </div>
+
+        <?= render_pagination($total_filtered_users, $per_page, $pgMeta['current'], ['search' => $keyword, 'role' => $filter_role]); ?>
 
     </div>
 

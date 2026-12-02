@@ -11,7 +11,7 @@ if (!defined('BASEPATH')) {
 
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('siswa', 'manage');
 
 // ========================================
 // REDIRECT NOTIFIKASI

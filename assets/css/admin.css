@@ -1,215 +1,312 @@
+
+/* ==================================================
+   SMART EDUCATION PAREPARE
+   ADMIN PANEL - GLOBAL STYLESHEET
+   Optimized for browser zoom 100%
+================================================== */
+
+/* =====================================
+   1. ROOT VARIABLES
+===================================== */
+
 :root {
-  --admin-primary: #98ede1;
-  --admin-secondary: #e8fdff;
-  --admin-dark: #173b38;
-  --admin-accent: #287e72;
-  --admin-text: #172b2a;
-  --admin-muted: #718582;
-  --admin-border: #e2efec;
-  --admin-bg: #f6fbfa;
-  --admin-white: #ffffff;
-  --admin-shadow: 0 5px 22px rgba(33, 105, 93, 0.06);
+    --admin-primary: #98ede1;
+    --admin-secondary: #e8fdff;
+    --admin-dark: #173b38;
+    --admin-accent: #287e72;
+    --admin-text: #172b2a;
+    --admin-muted: #718582;
+    --admin-border: #e2efec;
+    --admin-bg: #f6fbfa;
+    --admin-white: #ffffff;
+    --admin-shadow: 0 5px 22px rgba(33, 105, 93, 0.06);
+
+    --layout-sidebar-width: 260px;
+    --layout-content-padding: 20px;
+    --layout-navbar-height: 68px;
+    --layout-card-padding: 16px;
 }
 
-/* GLOBAL */
+/* =====================================
+   2. GLOBAL
+===================================== */
 
 * {
-  box-sizing: border-box;
+    box-sizing: border-box;
+}
+
+html {
+    font-size: 14px;
 }
 
 body {
-  margin: 0;
-  min-height: 100vh;
-  font-family: "Poppins", sans-serif !important;
-  color: var(--admin-text);
-  background: var(--admin-bg) !important;
-  font-size: 13px;
-}
-
-a {
-  text-decoration: none;
+    margin: 0;
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    font-family: "Poppins", sans-serif !important;
+    font-size: 13px !important;
+    line-height: 1.5;
+    color: var(--admin-text);
+    background: var(--admin-bg) !important;
 }
 
 button,
 input,
 select,
 textarea {
-  font-family: "Poppins", sans-serif;
+    font-family: "Poppins", sans-serif;
 }
 
-/* MAIN WRAPPER */
+a {
+    text-decoration: none;
+}
+
+/* =====================================
+   3. MAIN WRAPPER
+===================================== */
 
 .app-wrapper {
-  display: flex;
-  min-height: 100vh;
-  width: 100%;
+    display: flex;
+    width: 100%;
+    min-height: 100vh;
 }
 
-/* SIDEBAR */
+/* =====================================
+   4. SIDEBAR
+===================================== */
 
 .app-sidebar {
-  position: fixed;
-  top: 5px;
-  left: 5px;
-  bottom: 5px;
-  width: 300px;
-  background: var(--admin-primary);
-  border-radius: 18px;
-  padding: 24px 13px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  z-index: 1050;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 3px 12px rgba(23, 83, 75, 0.08);
+    position: fixed;
+    top: 5px;
+    left: 5px;
+    bottom: 5px;
+
+    width: var(--layout-sidebar-width);
+    min-width: var(--layout-sidebar-width);
+
+    display: flex;
+    flex-direction: column;
+
+    padding: 18px 12px;
+
+    background: var(--admin-primary);
+    border-radius: 18px;
+
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    z-index: 1050;
+
+    box-shadow: 0 3px 12px rgba(23, 83, 75, 0.08);
 }
 
 .sidebar-brand {
-  text-align: center;
-  padding: 10px 5px 28px;
+    text-align: center;
+    padding: 10px 5px 22px;
 }
 
 .sidebar-brand-icon {
-  width: 65px;
-  height: 65px;
-  margin: 0 auto 10px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: var(--admin-white);
-  color: var(--admin-accent);
-  border-radius: 50%;
-  font-size: 30px;
+    width: 58px;
+    height: 58px;
+
+    margin: 0 auto 10px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background: var(--admin-white);
+    color: var(--admin-accent);
+
+    border-radius: 50%;
+    font-size: 27px;
 }
 
 .sidebar-brand-text h5 {
-  color: var(--admin-dark);
-  font-size: 19px;
-  font-weight: 800;
-  margin: 0;
+    margin: 0;
+    color: var(--admin-dark);
+    font-size: 17px;
+    font-weight: 800;
 }
 
 .sidebar-brand-text small {
-  color: #315e57;
-  font-size: 11px;
+    color: #315e57;
+    font-size: 10px;
 }
 
 .sidebar-menu {
-  flex: 1;
+    width: 100%;
+    flex: 1;
+    min-width: 0;
 }
 
 .sidebar-heading {
-  padding: 14px 12px 8px;
-  color: #39756d;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1px;
+    padding: 13px 12px 7px;
+    color: #39756d;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
 }
 
 .sidebar-link {
-  min-height: 45px;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 11px 14px;
-  margin-bottom: 5px;
-  border-radius: 10px;
-  color: var(--admin-dark);
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: 0.2s ease;
+    width: 100%;
+    min-width: 0;
+    min-height: 43px;
+
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 4px;
+
+    border-radius: 10px;
+
+    color: var(--admin-dark);
+    font-size: 12px;
+    font-weight: 500;
+
+    white-space: nowrap;
+    transition: all 0.2s ease;
 }
 
 .sidebar-link i {
-  width: 20px;
-  flex-shrink: 0;
-  text-align: center;
-  font-size: 17px;
+    width: 22px;
+    min-width: 22px;
+    flex: 0 0 22px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    margin: 0;
+    padding: 0;
+
+    text-align: center;
+    font-size: 16px;
+}
+
+.sidebar-link span {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+
+    text-align: left;
+    line-height: 1.4;
+
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
 }
 
 .sidebar-link:hover,
 .sidebar-link.active {
-  background: var(--admin-secondary);
-  color: #176d63;
+    background: var(--admin-secondary);
+    color: #176d63;
 }
 
 .sidebar-link.text-danger {
-  color: #a93232 !important;
+    color: #a93232 !important;
 }
 
 .sidebar-link.text-danger:hover {
-  background: #fff0f0;
+    background: #fff0f0;
 }
 
 .sidebar-footer {
-  padding: 16px 8px 5px;
-  border-top: 1px solid rgba(23, 59, 56, 0.12);
+    padding: 15px 8px 5px;
+    border-top: 1px solid rgba(23, 59, 56, 0.12);
 }
 
-/* MAIN AREA */
+.app-sidebar::-webkit-scrollbar {
+    width: 5px;
+}
+
+.app-sidebar::-webkit-scrollbar-thumb {
+    background: rgba(23, 59, 56, 0.25);
+    border-radius: 10px;
+}
+
+/* =====================================
+   5. MAIN CONTENT AREA
+===================================== */
 
 .app-main {
-  display: flex;
-  flex-direction: column;
-  width: calc(100% - 310px);
-  min-height: 100vh;
-  margin-left: 310px;
-  padding: 0 25px;
+    display: flex;
+    flex-direction: column;
+
+    width: calc(100% - var(--layout-sidebar-width));
+    min-width: 0;
+    min-height: 100vh;
+
+    margin-left: var(--layout-sidebar-width);
+    padding: 0 var(--layout-content-padding);
 }
 
-/* NAVBAR */
+/* =====================================
+   6. NAVBAR
+===================================== */
 
 .app-navbar {
-  min-height: 82px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  padding: 12px 22px;
-  margin: 0 -25px 25px;
-  background: var(--admin-white);
-  border-bottom: 1px solid var(--admin-border);
-  box-shadow: 0 3px 14px rgba(30, 80, 72, 0.035);
-}
+    min-height: var(--layout-navbar-height);
 
-.text-mint-deep {
-  color: var(--admin-dark) !important;
-}
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 
-.text-mint {
-  color: var(--admin-accent) !important;
-}
+    gap: 15px;
 
-.text-mint-darker {
-  color: var(--admin-dark) !important;
-}
+    padding: 10px 18px;
+    margin: 0 calc(-1 * var(--layout-content-padding)) 16px;
 
-.bg-mint {
-  background: var(--admin-primary) !important;
-}
+    background: var(--admin-white);
+    border-bottom: 1px solid var(--admin-border);
 
-.bg-dark-mint {
-  background: var(--admin-accent) !important;
-}
-
-.badge-mint {
-  background: var(--admin-secondary);
-  color: var(--admin-dark);
+    box-shadow: 0 3px 14px rgba(30, 80, 72, 0.035);
 }
 
 .user-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
 }
 
-/* CONTENT */
+.text-mint-deep,
+.text-mint-darker {
+    color: var(--admin-dark) !important;
+}
+
+.text-mint {
+    color: var(--admin-accent) !important;
+}
+
+.bg-mint {
+    background: var(--admin-primary) !important;
+}
+
+.bg-dark-mint {
+    background: var(--admin-accent) !important;
+}
+
+.badge-mint {
+    background: var(--admin-secondary);
+    color: var(--admin-dark);
+}
+
+/* =====================================
+   7. CONTENT BODY
+===================================== */
 
 .content-body {
-  width: 100%;
-  flex: 1;
-  padding-bottom: 30px;
+    width: 100%;
+    min-width: 0;
+    flex: 1;
+    padding-bottom: 22px;
 }
 
 .content-body h1,
@@ -218,502 +315,542 @@ textarea {
 .content-body h4,
 .content-body h5,
 .content-body h6 {
-  color: var(--admin-dark);
-  font-weight: 700;
+    color: var(--admin-dark);
+    font-weight: 700;
+}
+
+.content-body h1 {
+    font-size: 1.65rem;
+}
+
+.content-body h2 {
+    font-size: 1.45rem;
+}
+
+.content-body h3 {
+    font-size: 1.3rem;
+}
+
+.content-body h4 {
+    font-size: 1.15rem;
+}
+
+.content-body h5 {
+    font-size: 1rem;
+}
+
+.content-body h6 {
+    font-size: 0.9rem;
 }
 
 .content-body p {
-  line-height: 1.7;
+    line-height: 1.6;
 }
 
 .content-body .text-muted {
-  color: var(--admin-muted) !important;
+    color: var(--admin-muted) !important;
 }
 
-/* PAGE HEADER */
+/* =====================================
+   8. PAGE HEADER
+===================================== */
 
 .content-body .page-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  margin-bottom: 22px;
-  padding: 10px 2px;
+    width: 100%;
+
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+
+    gap: 10px;
+
+    margin-bottom: 14px;
+    padding: 5px 2px;
 }
 
-/* CARD */
+/* =====================================
+   9. CARD
+===================================== */
 
 .content-body .card {
-  border: 1px solid var(--admin-border);
-  border-radius: 16px;
-  box-shadow: var(--admin-shadow);
-  background: var(--admin-white);
+    background: var(--admin-white);
+    border: 1px solid var(--admin-border);
+    border-radius: 13px;
+    box-shadow: var(--admin-shadow);
 }
 
 .content-body .card-header {
-  padding: 17px 20px;
-  background: var(--admin-white);
-  border-bottom: 1px solid var(--admin-border);
-  border-radius: 16px 16px 0 0;
+    padding: 12px 16px;
+    background: var(--admin-white);
+    border-bottom: 1px solid var(--admin-border);
+    border-radius: 13px 13px 0 0;
 }
 
 .content-body .card-body {
-  padding: 20px;
+    padding: var(--layout-card-padding);
 }
 
-/* BUTTON UMUM */
+/* =====================================
+   10. BUTTON
+===================================== */
 
 .content-body .btn {
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 9px 15px;
+    min-height: 36px;
+    padding: 8px 12px;
+
+    border-radius: 9px;
+
+    font-size: 12px;
+    font-weight: 500;
 }
 
 .content-body .btn-primary {
-  background: var(--admin-accent);
-  border-color: var(--admin-accent);
+    background: var(--admin-accent);
+    border-color: var(--admin-accent);
 }
 
 .content-body .btn-primary:hover {
-  background: var(--admin-dark);
-  border-color: var(--admin-dark);
+    background: var(--admin-dark);
+    border-color: var(--admin-dark);
 }
 
 .content-body .btn-success {
-  background: #398d79;
-  border-color: #398d79;
+    background: #398d79;
+    border-color: #398d79;
 }
 
 .content-body .btn-outline-secondary {
-  border-color: var(--admin-border);
+    border-color: var(--admin-border);
 }
 
-/* FORM */
+/* =====================================
+   11. FORM
+===================================== */
 
 .content-body .form-control,
 .content-body .form-select {
-  min-height: 40px;
-  border: 1px solid #dceae7;
-  border-radius: 9px;
-  font-size: 12px;
-  padding: 9px 12px;
+    min-height: 38px;
+    padding: 8px 11px;
+
+    border: 1px solid #dceae7;
+    border-radius: 9px;
+
+    font-size: 13px;
 }
 
 .content-body .form-control:focus,
 .content-body .form-select:focus {
-  border-color: var(--admin-accent);
-  box-shadow: 0 0 0 3px rgba(40, 126, 114, 0.1);
+    border-color: var(--admin-accent);
+    box-shadow: 0 0 0 3px rgba(40, 126, 114, 0.1);
 }
 
 .content-body label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--admin-dark);
-  margin-bottom: 6px;
+    margin-bottom: 5px;
+
+    color: var(--admin-dark);
+    font-size: 12px;
+    font-weight: 600;
 }
 
-/* TABLE */
+/* =====================================
+   12. TABLE
+===================================== */
 
 .content-body .table-responsive {
-  border-radius: 12px;
+    border-radius: 12px;
 }
 
 .content-body .table {
-  margin-bottom: 0;
-  vertical-align: middle;
-  font-size: 12px;
+    margin-bottom: 0;
+    vertical-align: middle;
+    font-size: 12px;
 }
 
 .content-body .table thead th {
-  padding: 14px 12px;
-  background: #eaf9f6;
-  color: var(--admin-dark);
-  border-bottom: 1px solid var(--admin-border);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
+    padding: 10px;
+
+    background: #eaf9f6;
+    color: var(--admin-dark);
+
+    border-bottom: 1px solid var(--admin-border);
+
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 .content-body .table tbody td {
-  padding: 13px 12px;
-  color: var(--admin-text);
-  border-color: #edf3f1;
+    padding: 10px;
+
+    color: var(--admin-text);
+    border-color: #edf3f1;
 }
 
 .content-body .table tbody tr:hover {
-  background: #f7fcfb;
+    background: #f7fcfb;
 }
 
-/* ALERT */
+/* =====================================
+   13. ALERT
+===================================== */
 
 .content-body .alert {
-  border-radius: 10px;
-  font-size: 12px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    font-size: 12px;
 }
 
-/* MODAL */
+/* =====================================
+   14. MODAL
+===================================== */
 
 .content-body .modal-content {
-  border: 0;
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 15px 45px rgba(0, 0, 0, 0.12);
+    border: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 15px 45px rgba(0, 0, 0, 0.12);
 }
 
 .content-body .modal-header {
-  background: var(--admin-secondary);
-  border-bottom: 1px solid var(--admin-border);
+    padding: 13px 18px;
+    background: var(--admin-secondary);
+    border-bottom: 1px solid var(--admin-border);
 }
 
 .content-body .modal-title {
-  color: var(--admin-dark);
-  font-weight: 700;
+    color: var(--admin-dark);
+    font-weight: 700;
 }
 
-/* PAGINATION */
+.content-body .modal-body {
+    padding: 17px;
+}
+
+.content-body .modal-footer {
+    padding: 12px 18px;
+}
+
+/* =====================================
+   15. PAGINATION
+===================================== */
 
 .content-body .pagination .page-link {
-  color: var(--admin-accent);
-  font-size: 12px;
+    color: var(--admin-accent);
+    font-size: 12px;
 }
 
 .content-body .pagination .active .page-link {
-  background: var(--admin-accent);
-  border-color: var(--admin-accent);
-  color: white;
-}
-
-/* FOOTER */
-
-.app-main > footer {
-  margin-top: auto;
-  margin-left: -25px;
-  margin-right: -25px;
-  font-size: 10px;
-}
-
-/* SCROLLBAR */
-
-.app-sidebar::-webkit-scrollbar {
-  width: 5px;
-}
-
-.app-sidebar::-webkit-scrollbar-thumb {
-  background: rgba(23, 59, 56, 0.25);
-  border-radius: 10px;
+    background: var(--admin-accent);
+    border-color: var(--admin-accent);
+    color: #ffffff;
 }
 
 /* =====================================
-   TOMBOL TAMBAH SISWA
+   16. ADD BUTTON - GENERAL
 ===================================== */
 
-.content-body .btn-add-siswa {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 12px 25px;
-  background: #287e72;
-  border: 1px solid #287e72;
-  border-radius: 11px;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 4px 12px rgba(40, 126, 114, 0.13);
-  transition: all 0.25s ease;
+.content-body .btn-add-siswa,
+.content-body .btn-add-paket,
+.content-body .btn-add-action {
+    min-height: 43px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 10px;
+    padding: 10px 20px;
+
+    background: #287e72;
+    border: 1px solid #287e72;
+    border-radius: 11px;
+
+    color: #ffffff;
+
+    font-family: "Poppins", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+
+    box-shadow: 0 4px 12px rgba(40, 126, 114, 0.13);
+
+    cursor: pointer;
+    transition: all 0.25s ease;
 }
 
-.content-body .btn-add-siswa i {
-  font-size: 18px;
-  transition: transform 0.25s ease;
+.content-body .btn-add-siswa i,
+.content-body .btn-add-paket i,
+.content-body .btn-add-action i {
+    font-size: 17px;
+    transition: transform 0.25s ease;
 }
 
-.content-body .btn-add-siswa:hover {
-  background: #173b38;
-  border-color: #173b38;
-  color: #ffffff;
-  transform: translateY(-2px);
-  box-shadow: 0 7px 17px rgba(23, 59, 56, 0.16);
+.content-body .btn-add-siswa:hover,
+.content-body .btn-add-paket:hover,
+.content-body .btn-add-action:hover {
+    background: #173b38;
+    border-color: #173b38;
+    color: #ffffff;
+
+    transform: translateY(-2px);
+
+    box-shadow: 0 7px 17px rgba(23, 59, 56, 0.16);
 }
 
-.content-body .btn-add-siswa:hover i {
-  transform: rotate(90deg);
+.content-body .btn-add-siswa:hover i,
+.content-body .btn-add-paket:hover i,
+.content-body .btn-add-action:hover i {
+    transform: rotate(90deg);
 }
 
-.content-body .btn-add-siswa:active {
-  transform: translateY(0);
-  box-shadow: none;
+.content-body .btn-add-siswa:active,
+.content-body .btn-add-paket:active,
+.content-body .btn-add-action:active {
+    transform: translateY(0);
+    box-shadow: none;
 }
 
-/* JARAK PENCARIAN SISWA */
+/* =====================================
+   17. ADD BUTTON PAGE HEADER SPACING
+===================================== */
+
+.content-body .page-header:has(.btn-add-paket),
+.content-body .page-header:has(.btn-add-action) {
+    margin-bottom: 8px;
+    padding: 4px 2px;
+}
+
+.content-body .page-header:has(.btn-add-siswa) {
+    margin-bottom: 16px;
+}
 
 .content-body .card.mb-4 {
-  margin-top: 0;
-  margin-bottom: 24px !important;
-  border-radius: 16px;
+    margin-top: 0;
+    margin-bottom: 20px !important;
+    border-radius: 13px;
 }
 
-/* =====================================
-   TOMBOL TAMBAH PAKET
-===================================== */
-
-.content-body .btn-add-paket {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 12px 25px;
-  background: #287e72;
-  border: 1px solid #287e72;
-  border-radius: 11px;
-  color: #ffffff;
-  font-family: "Poppins", sans-serif;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 4px 12px rgba(40, 126, 114, 0.13);
-  cursor: pointer;
-  transition: all 0.25s ease;
-}
-
-.content-body .btn-add-paket i {
-  font-size: 18px;
-  transition: transform 0.25s ease;
-}
-
-.content-body .btn-add-paket:hover {
-  background: #173b38;
-  border-color: #173b38;
-  color: #ffffff;
-  transform: translateY(-2px);
-  box-shadow: 0 7px 17px rgba(23, 59, 56, 0.16);
-}
-
-.content-body .btn-add-paket:hover i {
-  transform: rotate(90deg);
-}
-
-.content-body .btn-add-paket:active {
-  transform: translateY(0);
-  box-shadow: none;
-}
-
-/* KHUSUS HEADER HALAMAN PAKET
-   JARAK TOMBOL KE KARTU DIPERDEKAT */
-
-.content-body .page-header:has(.btn-add-paket) {
-  margin-bottom: 6px;
-  padding: 4px 2px;
+.content-body .row {
+    --bs-gutter-y: 1rem;
 }
 
 .content-body .row.g-4 {
-  margin-top: 0;
-}
-
-/* RESPONSIVE */
-
-@media (max-width: 991px) {
-  .app-sidebar {
-    width: 260px;
-    transform: translateX(-110%);
-    transition: transform 0.25s ease;
-  }
-
-  .app-sidebar.show {
-    transform: translateX(0);
-  }
-
-  .app-main {
-    width: 100%;
-    margin-left: 0;
-    padding: 0 18px;
-  }
-
-  .app-navbar {
-    margin-left: -18px;
-    margin-right: -18px;
-  }
-
-  .app-main > footer {
-    margin-left: -18px;
-    margin-right: -18px;
-  }
-}
-
-@media (max-width: 576px) {
-  .app-navbar {
-    min-height: 70px;
-    padding: 10px 12px;
-  }
-
-  .app-main {
-    padding: 0 12px;
-  }
-
-  .app-navbar {
-    margin-left: -12px;
-    margin-right: -12px;
-  }
-
-  .app-main > footer {
-    margin-left: -12px;
-    margin-right: -12px;
-  }
-
-  .content-body .card-body {
-    padding: 14px;
-  }
-
-  .sidebar-brand-text h5 {
-    font-size: 17px;
-  }
-
-  .content-body .btn-add-siswa,
-  .content-body .btn-add-paket {
-    min-height: 43px;
-    padding: 10px 16px;
-    font-size: 12px;
-  }
-
-  .content-body .page-header:has(.btn-add-paket) {
-    margin-bottom: 6px;
-    padding: 4px 2px;
-  }
-
-  .content-body .page-header:has(.btn-add-siswa) {
-    margin-bottom: 16px;
-  }
-}
-/* TOMBOL TAMBAH STANDAR SELURUH FITUR */
-
-.content-body .btn-add-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 12px 25px;
-  background: #287e72;
-  border: 1px solid #287e72;
-  border-radius: 11px;
-  color: #ffffff;
-  font-family: "Poppins", sans-serif;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 4px 12px rgba(40, 126, 114, 0.13);
-  cursor: pointer;
-  transition: all 0.25s ease;
-}
-
-.content-body .btn-add-action i {
-  font-size: 18px;
-  transition: transform 0.25s ease;
-}
-
-.content-body .btn-add-action:hover {
-  background: #173b38;
-  border-color: #173b38;
-  color: #ffffff;
-  transform: translateY(-2px);
-  box-shadow: 0 7px 17px rgba(23, 59, 56, 0.16);
-}
-
-.content-body .btn-add-action:hover i {
-  transform: rotate(90deg);
-}
-
-.content-body .page-header:has(.btn-add-action) {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  margin-bottom: 8px;
-  padding: 4px 2px;
-}
-
-@media (max-width: 576px) {
-  .content-body .btn-add-action {
-    min-height: 43px;
-    padding: 10px 16px;
-    font-size: 12px;
-  }
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 1rem;
 }
 
 /* =====================================
-   PERBAIKAN SIDEBAR SMART EDUCATION
+   18. FOOTER
 ===================================== */
 
-.app-sidebar {
-  width: 300px !important;
-  min-width: 300px !important;
-  overflow-x: hidden !important;
+.app-main > footer {
+    margin-top: auto;
+
+    margin-left: calc(-1 * var(--layout-content-padding));
+    margin-right: calc(-1 * var(--layout-content-padding));
+
+    font-size: 10px;
 }
 
-.app-sidebar .sidebar-menu {
-  width: 100%;
-  min-width: 0;
+/* =====================================
+   19. RESPONSIVE - TABLET
+===================================== */
+
+@media (max-width: 991px) {
+
+    .app-sidebar {
+        width: 260px;
+        min-width: 260px;
+
+        transform: translateX(-110%);
+        transition: transform 0.25s ease;
+    }
+
+    .app-sidebar.show {
+        transform: translateX(0);
+    }
+
+    .app-main {
+        width: 100%;
+        margin-left: 0;
+        padding: 0 16px;
+    }
+
+    .app-navbar {
+        margin-left: -16px;
+        margin-right: -16px;
+    }
+
+    .app-main > footer {
+        margin-left: -16px;
+        margin-right: -16px;
+    }
 }
 
-/* Seluruh menu */
-.app-sidebar .sidebar-menu .sidebar-link {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: nowrap !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
+/* =====================================
+   20. RESPONSIVE - MOBILE
+===================================== */
 
-  width: 100% !important;
-  min-width: 0;
-  min-height: 46px;
+@media (max-width: 576px) {
 
-  padding: 10px 12px !important;
-  gap: 12px !important;
+    .app-main {
+        padding: 0 12px;
+    }
 
-  white-space: nowrap !important;
-  box-sizing: border-box !important;
+    .app-navbar {
+        min-height: 62px;
+        padding: 10px 12px;
+
+        margin-left: -12px;
+        margin-right: -12px;
+    }
+
+    .app-main > footer {
+        margin-left: -12px;
+        margin-right: -12px;
+    }
+
+    .content-body .card-body {
+        padding: 13px;
+    }
+
+    .content-body .page-header {
+        gap: 10px;
+    }
+
+    .content-body .btn-add-siswa,
+    .content-body .btn-add-paket,
+    .content-body .btn-add-action {
+        min-height: 40px;
+        padding: 9px 14px;
+        font-size: 12px;
+    }
+
+    .sidebar-brand-text h5 {
+        font-size: 17px;
+    }
+}
+/* MENYAMAKAN UKURAN TOMBOL TAMBAH PAKET DENGAN TOMBOL TAMBAH SISWA */
+
+.content-body .page-header .btn-add-paket {
+    width: 300px !important;
+    height: 70px !important;
+    min-height: 70px !important;
+
+    padding: 0 24px !important;
+
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 12px !important;
+
+    font-family: "Poppins", sans-serif !important;
+    font-size: 19px !important;
+    font-weight: 600 !important;
+
+    border-radius: 15px !important;
 }
 
-/* Ikon */
-.app-sidebar .sidebar-menu .sidebar-link i {
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-
-  width: 22px !important;
-  min-width: 22px !important;
-  flex: 0 0 22px !important;
-
-  margin: 0 !important;
-  padding: 0 !important;
+.content-body .page-header .btn-add-paket i {
+    font-size: 21px !important;
 }
 
-/* Tulisan */
-.app-sidebar .sidebar-menu .sidebar-link span {
-  display: block !important;
-
-  flex: 1 1 auto !important;
-  width: auto !important;
-  min-width: 0;
-
-  white-space: nowrap !important;
-  word-break: normal !important;
-  overflow-wrap: normal !important;
-
-  text-align: left !important;
-  line-height: 1.4;
+@media (max-width: 576px) {
+    .content-body .page-header .btn-add-paket {
+        width: auto !important;
+        max-width: 100%;
+        height: 48px !important;
+        min-height: 48px !important;
+        font-size: 13px !important;
+    }
 }
 
-/* Warna menu aktif dan hover */
-.app-sidebar .sidebar-menu .sidebar-link.active,
-.app-sidebar .sidebar-menu .sidebar-link:hover {
-  background: #e8fdff !important;
-  color: #176d63 !important;
-  border-radius: 10px;
+/* =========================================
+   KHUSUS HALAMAN PEMBAYARAN
+   ========================================= */
+
+/* Header halaman */
+.content-body .page-header:has(.btn-add-action) {
+    justify-content: space-between !important;
+    align-items: center !important;
+    margin-bottom: 16px !important;
 }
 
-/* Pastikan tulisan tidak terpotong */
-.app-sidebar .sidebar-menu .sidebar-link.active span,
-.app-sidebar .sidebar-menu .sidebar-link:hover span {
-  color: inherit !important;
+/* Tombol input pembayaran */
+.content-body .page-header .btn-add-action {
+    width: auto !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 6px 12px !important;
+    gap: 7px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    white-space: nowrap !important;
+}
+
+.content-body .page-header .btn-add-action i {
+    font-size: 13px !important;
+}
+
+/* Tabel pembayaran */
+.content-body .payment-table {
+    width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+}
+
+.content-body .payment-table thead th {
+    padding: 12px 7px !important;
+    white-space: normal !important;
+    line-height: 1.5 !important;
+    vertical-align: middle !important;
+    overflow-wrap: normal !important;
+}
+
+.content-body .payment-table tbody td {
+    padding: 12px 7px !important;
+    vertical-align: middle !important;
+}
+
+/* Jenis dan jumlah pembayaran */
+.content-body .payment-table th:nth-child(4),
+.content-body .payment-table td:nth-child(4),
+.content-body .payment-table th:nth-child(5),
+.content-body .payment-table td:nth-child(5) {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+}
+
+/* Status dan aksi */
+.content-body .payment-table th:nth-child(9),
+.content-body .payment-table td:nth-child(9) {
+    white-space: nowrap !important;
+}
+
+.content-body .payment-table th:nth-child(10),
+.content-body .payment-table td:nth-child(10) {
+    text-align: left !important;
+    padding-left: 6px !important;
+}
+
+.content-body .payment-actions {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex-wrap: nowrap !important;
+    gap: 5px !important;
+}
+
+/* Jangan biarkan tombol aksi membesar */
+.content-body .payment-action {
+    flex: 0 0 29px !important;
+    width: 29px !important;
+    height: 29px !important;
+    min-height: 29px !important;
+    padding: 0 !important;
+    transform: none !important;
+    box-shadow: none !important;
 }

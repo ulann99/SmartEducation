@@ -12,13 +12,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_login();
-
-// Hak akses
-if (!in_array($_SESSION['role'] ?? '', ['superadmin', 'admin'], true)) {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('paket', 'manage');
 
 // Hanya menerima POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -67,14 +61,16 @@ if (mb_strlen($nama_paket) > 100) {
 }
 
 try {
+    $kode_paket = generate_entity_code($pdo, 'paket');
     $stmt = $pdo->prepare("
         INSERT INTO paket_belajar
-            (nama_paket, jenjang, harga, deskripsi, status)
+            (kode_paket, nama_paket, jenjang, harga, deskripsi, status)
         VALUES
-            (:nama, :jenjang, :harga, :deskripsi, :status)
+            (:kode, :nama, :jenjang, :harga, :deskripsi, :status)
     ");
 
     $stmt->execute([
+        ':kode' => $kode_paket,
         ':nama' => $nama_paket,
         ':jenjang' => $jenjang,
         ':harga' => $harga,
@@ -82,7 +78,7 @@ try {
         ':status' => $status
     ]);
 
-    set_flash('success', 'Paket belajar berhasil ditambahkan.');
+    set_flash('success', 'Paket belajar (' . $kode_paket . ') berhasil ditambahkan.');
 
 } catch (PDOException $e) {
     set_flash('danger', 'Paket belajar gagal ditambahkan. Silakan periksa kembali data Anda.');

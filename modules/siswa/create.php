@@ -1,4 +1,3 @@
-
 <?php
 /**
  * Tambah Data Siswa
@@ -11,7 +10,7 @@ if (!defined('BASEPATH')) {
 
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('siswa', 'manage');
 
 // ========================================
 // FUNGSI REDIRECT DAN NOTIFIKASI
@@ -58,7 +57,14 @@ if (
 
 $nama_lengkap  = trim($_POST['nama_lengkap'] ?? '');
 $alamat_rumah  = trim($_POST['alamat_rumah'] ?? '');
-$sekolah_asal  = trim($_POST['sekolah_asal'] ?? '');
+$jenjang_in    = trim($_POST['jenjang'] ?? '');
+$kat_sek_in    = trim($_POST['kategori_sekolah'] ?? '');
+$sekolah_raw   = trim($_POST['sekolah_asal'] ?? '');
+$asal_lainnya  = trim($_POST['asal_sekolah_lainnya'] ?? '');
+$sekResolved   = resolve_asal_sekolah($jenjang_in, $kat_sek_in, $sekolah_raw, $asal_lainnya);
+$jenjang_siswa = $sekResolved['jenjang'];
+$kategori_sek  = $sekResolved['kategori_sekolah'];
+$sekolah_asal  = $sekResolved['sekolah_asal'];
 $kelas         = trim($_POST['kelas'] ?? '');
 $agama         = trim($_POST['agama'] ?? '');
 $tempat_lahir  = trim($_POST['tempat_lahir'] ?? '');
@@ -93,6 +99,7 @@ $tanggal_pendaftaran = trim(
 );
 
 $id_paket = (int)($_POST['id_paket'] ?? 0);
+$id_jadwal_pilih = filter_var($_POST['id_jadwal'] ?? null, FILTER_VALIDATE_INT);
 
 $jenis_program = trim(
     $_POST['jenis_program'] ?? ''
@@ -212,9 +219,27 @@ foreach ([$no_hp, $no_hp_ayah, $no_hp_ibu] as $phone) {
     }
 }
 
+// ========================================
+// VALIDASI NOMOR RUMAH
+// ========================================
+
+/*
+ * Nomor rumah bukan nomor telepon.
+ * Karena itu, validasinya dibuat terpisah.
+ *
+ * Contoh format yang diterima:
+ * 12
+ * 12A
+ * No. 12
+ * Blok A/12
+ * Jalan Mawar No. 5
+ */
+
+$house_pattern = '/^[\p{L}\p{N}\s.,\/#-]{1,30}$/u';
+
 if (
     $no_rumah !== '' &&
-    !preg_match($phone_pattern, $no_rumah)
+    !preg_match($house_pattern, $no_rumah)
 ) {
     create_siswa_redirect(
         'danger',
@@ -236,10 +261,10 @@ try {
     // ------------------------------------
 
     $stmt_paket = $pdo->prepare("
-        SELECT id_paket
+        SELECT id_paket, nama_paket, jenjang
         FROM paket_belajar
         WHERE id_paket = :id_paket
-          AND status = 'aktif'
+          AND LOWER(status) = 'aktif'
         LIMIT 1
     ");
 
@@ -255,14 +280,47 @@ try {
         );
     }
 
+    if ($jenjang_siswa === '' && in_array($paket['jenjang'] ?? '', ['TK', 'SD', 'SMP', 'SMA'], true)) {
+        $jenjang_siswa = $paket['jenjang'];
+    }
+    if ($jenjang_siswa === '') {
+        $jenjang_siswa = 'SD';
+    }
+
+    $jenis_program = derive_program_by_paket($paket['nama_paket']);
+
+    $id_kelas_pilih = null;
+    if ($id_jadwal_pilih && $id_jadwal_pilih > 0) {
+        $stmt_j = $pdo->prepare("
+            SELECT j.id_kelas, j.hari, j.jam_mulai
+            FROM jadwal j
+            INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+            WHERE j.id_jadwal = :id_jadwal
+              AND k.id_paket = :id_paket
+              AND j.status_jadwal = 'Aktif'
+              AND k.status_kelas = 'Aktif'
+            LIMIT 1
+        ");
+        $stmt_j->execute([':id_jadwal' => $id_jadwal_pilih, ':id_paket' => $id_paket]);
+        if ($jRow = $stmt_j->fetch(PDO::FETCH_ASSOC)) {
+            $id_kelas_pilih = (int)$jRow['id_kelas'];
+            $pilihan_hari = $jRow['hari'];
+            $pilihan_jam = substr((string)$jRow['jam_mulai'], 0, 5);
+        }
+    }
+
     // ------------------------------------
     // 2. SIMPAN DATA SISWA
     // ------------------------------------
+    $kode_siswa = generate_entity_code($pdo, 'siswa');
 
     $stmt_siswa = $pdo->prepare("
         INSERT INTO siswa (
+            kode_siswa,
             nama_lengkap,
             alamat_rumah,
+            jenjang,
+            kategori_sekolah,
             sekolah_asal,
             kelas,
             agama,
@@ -271,8 +329,11 @@ try {
             no_hp,
             no_rumah
         ) VALUES (
+            :kode_siswa,
             :nama_lengkap,
             :alamat_rumah,
+            :jenjang,
+            :kategori_sekolah,
             :sekolah_asal,
             :kelas,
             :agama,
@@ -284,15 +345,18 @@ try {
     ");
 
     $stmt_siswa->execute([
-        ':nama_lengkap' => $nama_lengkap,
-        ':alamat_rumah' => $alamat_rumah,
-        ':sekolah_asal' => $sekolah_asal,
-        ':kelas' => $kelas,
-        ':agama' => $agama,
-        ':tempat_lahir' => $tempat_lahir,
-        ':tanggal_lahir' => $tanggal_lahir,
-        ':no_hp' => $no_hp,
-        ':no_rumah' => $no_rumah !== '' ? $no_rumah : null
+        ':kode_siswa'       => $kode_siswa,
+        ':nama_lengkap'     => $nama_lengkap,
+        ':alamat_rumah'     => $alamat_rumah,
+        ':jenjang'          => $jenjang_siswa,
+        ':kategori_sekolah' => $kategori_sek,
+        ':sekolah_asal'     => $sekolah_asal,
+        ':kelas'            => $kelas,
+        ':agama'            => $agama,
+        ':tempat_lahir'     => $tempat_lahir,
+        ':tanggal_lahir'    => $tanggal_lahir,
+        ':no_hp'            => $no_hp,
+        ':no_rumah'         => $no_rumah !== '' ? $no_rumah : null
     ]);
 
     $id_siswa = (int)$pdo->lastInsertId();
@@ -332,12 +396,11 @@ try {
     ]);
 
     // ------------------------------------
-    // 4. BUAT NOMOR REGISTRASI
+    // 4. BUAT NOMOR REGISTRASI (REG001...)
     // ------------------------------------
 
-    $nomor_registrasi = 'REG-' .
-        date('Ymd') . '-' .
-        strtoupper(bin2hex(random_bytes(3)));
+    $nomor_registrasi = generate_entity_code($pdo, 'pendaftaran');
+    $periode_daftar = substr((string)$tanggal_pendaftaran, 0, 7) ?: date('Y-m');
 
     // ------------------------------------
     // 5. SIMPAN DATA PENDAFTARAN
@@ -348,22 +411,30 @@ try {
             nomor_registrasi,
             id_siswa,
             id_paket,
+            id_kelas,
+            id_jadwal,
+            periode,
             tanggal_pendaftaran,
             jenis_program,
             pilihan_hari,
             pilihan_jam,
             biaya_pendaftaran,
-            status_pendaftaran
+            status_pendaftaran,
+            status_dokumen
         ) VALUES (
             :nomor_registrasi,
             :id_siswa,
             :id_paket,
+            :id_kelas,
+            :id_jadwal,
+            :periode,
             :tanggal_pendaftaran,
             :jenis_program,
             :pilihan_hari,
             :pilihan_jam,
             220000,
-            'Menunggu'
+            'Menunggu',
+            'Belum Diunggah'
         )
     ");
 
@@ -371,10 +442,53 @@ try {
         ':nomor_registrasi' => $nomor_registrasi,
         ':id_siswa' => $id_siswa,
         ':id_paket' => $id_paket,
+        ':id_kelas' => $id_kelas_pilih,
+        ':id_jadwal' => ($id_jadwal_pilih && $id_jadwal_pilih > 0) ? $id_jadwal_pilih : null,
+        ':periode' => $periode_daftar,
         ':tanggal_pendaftaran' => $tanggal_pendaftaran,
         ':jenis_program' => $jenis_program,
         ':pilihan_hari' => $pilihan_hari,
         ':pilihan_jam' => $pilihan_jam
+    ]);
+
+    $id_pendaftaran = (int)$pdo->lastInsertId();
+
+    // ------------------------------------
+    // 5b. BUAT TAGIHAN PENDAFTARAN AWAL
+    // ------------------------------------
+
+    $kode_tagihan = 'INV-REG-' . str_pad((string)$id_pendaftaran, 4, '0', STR_PAD_LEFT);
+    $stmt_tagihan = $pdo->prepare("
+        INSERT INTO tagihan (
+            kode_tagihan,
+            id_siswa,
+            id_pendaftaran,
+            id_paket,
+            jenis_tagihan,
+            periode_tagihan,
+            nominal,
+            jatuh_tempo,
+            status_tagihan,
+            keterangan
+        ) VALUES (
+            :kode_tagihan,
+            :id_siswa,
+            :id_pendaftaran,
+            :id_paket,
+            'Pendaftaran',
+            'Pendaftaran',
+            220000,
+            :jatuh_tempo,
+            'Belum Dibayar',
+            'Tagihan Pendaftaran Awal Siswa Baru'
+        )
+    ");
+    $stmt_tagihan->execute([
+        ':kode_tagihan' => $kode_tagihan,
+        ':id_siswa' => $id_siswa,
+        ':id_pendaftaran' => $id_pendaftaran,
+        ':id_paket' => $id_paket,
+        ':jatuh_tempo' => $tanggal_pendaftaran
     ]);
 
     // ------------------------------------

@@ -8,7 +8,7 @@
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('rfm', 'monitor');
 
 // ========================================
 // 1. VALIDASI PERIODE
@@ -34,6 +34,7 @@ if (!in_array($periode, $periode_valid, true)) {
 $sql = "
     SELECT
         r.*,
+        s.kode_siswa,
         s.nama_lengkap,
         COALESCE(pb.nama_paket, '-') AS nama_paket
 
@@ -727,7 +728,7 @@ $tanggal_cetak = format_tanggal(date('Y-m-d'));
                     </td>
 
                     <td class="text-center">
-                        <?= (int)$r['id_siswa'] ?>
+                        <?= htmlspecialchars($r['kode_siswa'] ?: ('S' . str_pad((string)$r['id_siswa'], 3, '0', STR_PAD_LEFT))) ?>
                     </td>
 
                     <td>

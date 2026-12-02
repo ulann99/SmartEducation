@@ -16,23 +16,54 @@ if (!defined('BASEPATH')) {
 }
 
 require_once BASEPATH . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('ruangan', 'monitor');
+
+$can_manage_ruangan = has_permission('ruangan', 'manage');
 
 $current_page = 'ruangan';
-$page_title = 'Pengelolaan Data Ruangan';
+$page_title = 'Ruangan';
 
-// CSRF Token
+// CSRF TOKEN
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
 $csrf_token = $_SESSION['csrf_token'];
 
-// Filter pencarian
+// FILTER PENCARIAN
 $cari = trim($_GET['cari'] ?? '');
 $filter_status = trim($_GET['status'] ?? '');
+$req_page = (int)($_GET['page'] ?? 1);
+$per_page = 9;
 
-// Ambil data ruangan dan jumlah kelas
+$whereR = " WHERE 1=1 ";
+$params = [];
+
+if ($cari !== '') {
+    $whereR .= "
+        AND (
+            r.kode_ruangan LIKE :cari_kode
+            OR r.nama_ruangan LIKE :cari_nama
+            OR r.lokasi LIKE :cari_lok
+        )
+    ";
+    $kwR = '%' . $cari . '%';
+    $params[':cari_kode'] = $kwR;
+    $params[':cari_nama'] = $kwR;
+    $params[':cari_lok']  = $kwR;
+}
+
+if (in_array($filter_status, ['Aktif', 'Non-Aktif'], true)) {
+    $whereR .= " AND r.status_ruangan = :status";
+    $params[':status'] = $filter_status;
+}
+
+$stmtCountR = $pdo->prepare("SELECT COUNT(*) FROM ruangan r $whereR");
+$stmtCountR->execute($params);
+$total_ruangan_filtered = (int)$stmtCountR->fetchColumn();
+$pg_ruangan = paginate_params($total_ruangan_filtered, $per_page, $req_page);
+
+// AMBIL DATA RUANGAN DENGAN PAGINATION
 $sql = "
     SELECT
         r.*,
@@ -42,33 +73,21 @@ $sql = "
             WHERE k.id_ruangan = r.id_ruangan
         ) AS total_kelas
     FROM ruangan r
-    WHERE 1=1
+    $whereR
+    ORDER BY r.id_ruangan DESC
+    LIMIT :lim OFFSET :off
 ";
 
-$params = [];
-
-if ($cari !== '') {
-    $sql .= "
-        AND (
-            r.nama_ruangan LIKE :cari
-            OR r.lokasi LIKE :cari
-        )
-    ";
-    $params[':cari'] = '%' . $cari . '%';
-}
-
-if (in_array($filter_status, ['Aktif', 'Non-Aktif'], true)) {
-    $sql .= " AND r.status_ruangan = :status";
-    $params[':status'] = $filter_status;
-}
-
-$sql .= " ORDER BY r.id_ruangan DESC";
-
 $stmt = $pdo->prepare($sql);
-$stmt->execute($params);
+foreach ($params as $kR => $vR) {
+    $stmt->bindValue($kR, $vR);
+}
+$stmt->bindValue(':lim', $pg_ruangan['per_page'], PDO::PARAM_INT);
+$stmt->bindValue(':off', $pg_ruangan['offset'], PDO::PARAM_INT);
+$stmt->execute();
 $ruangan_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Statistik ruangan
+// STATISTIK RUANGAN
 $total_ruangan = (int)$pdo->query("
     SELECT COUNT(*) FROM ruangan
 ")->fetchColumn();
@@ -85,6 +104,9 @@ $total_nonaktif = (int)$pdo->query("
     WHERE status_ruangan = 'Non-Aktif'
 ")->fetchColumn();
 
+// AMBIL NOTIFIKASI FLASH
+$flash = get_flash();
+
 require_once BASEPATH . '/includes/header.php';
 require_once BASEPATH . '/includes/sidebar.php';
 require_once BASEPATH . '/includes/navbar.php';
@@ -92,22 +114,52 @@ require_once BASEPATH . '/includes/navbar.php';
 
 <style>
 :root {
-    --room-primary: #258879;
-    --room-dark: #1d7165;
-    --room-soft: #E8FDFF;
+    --room-primary: #287e72;
+    --room-dark: #173b38;
+    --room-mint: #98ede1;
+    --room-soft: #e8fdff;
     --room-text: #173f3b;
-    --room-border: #dcece8;
+    --room-muted: #718582;
+    --room-border: #e2efec;
+    --room-bg: #f6fbfa;
 }
 
+/* HALAMAN */
+
 .room-page {
-    padding: 22px 24px;
+    padding: 12px 16px 25px;
     color: var(--room-text);
 }
+
+/* HEADER */
+
+.room-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 17px;
+}
+
+.room-heading h4 {
+    margin: 0 0 4px;
+    color: var(--room-dark);
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.room-heading p {
+    margin: 0;
+    color: var(--room-muted);
+    font-size: 12px;
+}
+
+/* TOMBOL TAMBAH */
 
 .room-toolbar {
     display: flex;
     justify-content: flex-end;
-    margin-bottom: 22px;
 }
 
 .btn-room-primary,
@@ -116,58 +168,107 @@ require_once BASEPATH . '/includes/navbar.php';
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 11px 19px;
+    padding: 9px 16px;
+    min-height: 40px;
     border: 1px solid var(--room-primary);
-    border-radius: 10px;
+    border-radius: 9px;
     background: var(--room-primary);
-    color: white;
-    font-size: 13px;
+    color: #fff;
+    font-size: 12px;
     font-weight: 600;
     text-decoration: none;
+    cursor: pointer;
+    transition: .2s ease;
 }
 
 .btn-room-primary:hover,
 .btn-room-save:hover {
     background: var(--room-dark);
-    color: white;
+    border-color: var(--room-dark);
+    color: #fff;
 }
 
+/* STATISTIK */
+
 .room-stat {
-    padding: 19px;
-    background: white;
-    border: 1px solid #edf2f0;
-    border-radius: 14px;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    background: #fff;
+    border: 1px solid var(--room-border);
+    border-radius: 12px;
     box-shadow: 0 3px 12px rgba(20,60,50,.04);
 }
 
+.room-stat-icon {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--room-soft);
+    color: var(--room-primary);
+    font-size: 18px;
+}
+
 .room-stat small {
-    color: #71827b;
+    display: block;
+    color: var(--room-muted);
+    font-size: 11px;
 }
 
 .room-stat strong {
     display: block;
-    margin-top: 5px;
+    margin-top: 3px;
     color: var(--room-text);
-    font-size: 25px;
+    font-size: 19px;
+    font-weight: 700;
 }
+
+/* KARTU RUANGAN */
 
 .room-card {
     height: 100%;
     overflow: hidden;
-    background: white;
-    border: 1px solid #edf2f0;
-    border-radius: 15px;
-    box-shadow: 0 3px 12px rgba(20,60,50,.05);
+    background: #fff;
+    border: 1px solid var(--room-border);
+    border-radius: 13px;
+    box-shadow: 0 3px 12px rgba(20,60,50,.04);
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+.room-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(20,60,50,.08);
 }
 
 .room-card-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 17px 19px 10px;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 15px;
+    background: #fbfefd;
+    border-bottom: 1px solid var(--room-border);
 }
 
+.room-number {
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: var(--room-soft);
+    color: var(--room-dark);
+    font-size: 10px;
+    font-weight: 700;
+}
+
+/* STATUS */
+
 .room-status {
+    display: inline-block;
     padding: 5px 10px;
     border-radius: 20px;
     font-size: 10px;
@@ -184,64 +285,89 @@ require_once BASEPATH . '/includes/navbar.php';
     color: #c0392b;
 }
 
+/* ISI KARTU */
+
 .room-card-body {
-    padding: 10px 19px 19px;
+    padding: 15px;
 }
 
-.room-heading {
+.room-heading-info {
     display: flex;
     align-items: center;
-    gap: 13px;
-    margin-bottom: 18px;
+    gap: 12px;
+    margin-bottom: 14px;
 }
 
 .room-icon {
-    display: flex;
+    width: 43px;
+    height: 43px;
     flex-shrink: 0;
-    width: 47px;
-    height: 47px;
+    display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: 11px;
     background: var(--room-soft);
     color: var(--room-primary);
-    font-size: 21px;
+    font-size: 19px;
 }
 
 .room-name {
-    margin: 0 0 5px;
-    color: var(--room-text);
-    font-size: 16px;
+    margin: 0 0 4px;
+    color: var(--room-dark);
+    font-size: 15px;
     font-weight: 700;
+    overflow-wrap: anywhere;
 }
+
+/* INFORMASI RUANGAN */
 
 .room-info {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
     margin-bottom: 7px;
-    color: #71827b;
-    font-size: 12px;
+    color: var(--room-muted);
+    font-size: 11px;
+    line-height: 1.5;
 }
 
+.room-info i {
+    flex-shrink: 0;
+    color: var(--room-primary);
+}
+
+.room-info strong {
+    color: var(--room-text);
+}
+
+/* FASILITAS */
+
 .room-facilities {
-    min-height: 65px;
-    margin-bottom: 17px;
-    padding: 12px;
-    border-radius: 10px;
-    background: #f6f9f8;
+    min-height: 58px;
+    margin: 13px 0;
+    padding: 10px 12px;
+    border: 1px solid #edf3f1;
+    border-radius: 9px;
+    background: #f7faf9;
 }
 
 .room-facilities small {
     display: block;
-    margin-bottom: 5px;
-    color: #71827b;
+    margin-bottom: 4px;
+    color: var(--room-primary);
+    font-size: 10px;
     font-weight: 700;
 }
 
 .room-facilities p {
     margin: 0;
     color: #40564f;
-    font-size: 12px;
-    line-height: 1.6;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
 }
+
+/* TOMBOL AKSI */
 
 .room-actions {
     display: flex;
@@ -250,185 +376,289 @@ require_once BASEPATH . '/includes/navbar.php';
 
 .btn-room-edit {
     flex: 1;
-    min-height: 37px;
-    border: 1px solid var(--room-primary);
+    min-height: 34px;
+    border: 1px solid #b9e4dc;
     border-radius: 8px;
-    background: white;
+    background: #fff;
     color: var(--room-primary);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
+    transition: .2s ease;
 }
 
 .btn-room-edit:hover {
     background: var(--room-primary);
-    color: white;
+    color: #fff;
 }
 
 .btn-room-delete {
-    width: 39px;
+    width: 36px;
+    min-height: 34px;
     border: 1px solid #f2c5ca;
     border-radius: 8px;
-    background: white;
+    background: #fff;
     color: #dc3545;
+    transition: .2s ease;
 }
 
 .btn-room-delete:hover {
     background: #dc3545;
-    color: white;
+    color: #fff;
 }
+
+/* KARTU KOSONG */
+
+.room-empty {
+    padding: 45px 20px;
+    color: var(--room-muted);
+    text-align: center;
+}
+
+.room-empty i {
+    display: block;
+    margin-bottom: 10px;
+    color: var(--room-primary);
+    font-size: 32px;
+}
+
+/* PENCARIAN */
+
+.room-search-card {
+    margin-bottom: 17px;
+    border: 1px solid var(--room-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 3px 12px rgba(20,60,50,.04);
+}
+
+.room-search-card .card-body {
+    padding: 13px 15px;
+}
+
+.room-search-card .form-control,
+.room-search-card .form-select {
+    min-height: 37px;
+    border: 1px solid var(--room-border);
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+.room-search-card .form-control:focus,
+.room-search-card .form-select:focus {
+    border-color: var(--room-primary);
+    box-shadow: 0 0 0 3px rgba(40,126,114,.09);
+}
+
+.room-search-card .btn {
+    min-height: 37px;
+    padding: 8px 13px;
+    border-radius: 8px;
+    font-size: 11px;
+}
+
+/* MODAL FORM */
 
 .room-modal .modal-content {
     overflow: hidden;
-    border: 0;
-    border-radius: 16px;
+    border: 1px solid var(--room-border);
+    border-radius: 14px;
 }
 
 .room-modal .modal-header {
-    padding: 17px 22px;
+    padding: 14px 18px;
     background: var(--room-soft);
     border-bottom: 1px solid var(--room-border);
 }
 
 .room-modal .modal-title {
-    color: #194b44;
-    font-size: 18px;
+    color: var(--room-dark);
+    font-size: 15px;
     font-weight: 700;
 }
 
 .room-modal .modal-body {
-    padding: 22px;
+    padding: 18px;
 }
 
 .room-modal .form-label {
-    margin-bottom: 7px;
+    margin-bottom: 6px;
     color: #254b45;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
 }
 
 .room-modal .form-control,
 .room-modal .form-select {
-    min-height: 42px;
+    min-height: 38px;
+    padding: 8px 11px;
     border: 1px solid #d5e7e2;
-    border-radius: 9px;
-    font-size: 13px;
+    border-radius: 8px;
+    font-size: 12px;
     box-shadow: none;
 }
 
 .room-modal .form-control:focus,
 .room-modal .form-select:focus {
     border-color: var(--room-primary);
-    box-shadow: 0 0 0 3px rgba(37,136,121,.10);
+    box-shadow: 0 0 0 3px rgba(40,126,114,.10);
 }
 
 .room-modal textarea.form-control {
-    min-height: 85px;
+    min-height: 75px;
 }
 
 .room-modal .modal-footer {
-    padding: 14px 22px;
+    padding: 12px 18px;
     border-top: 1px solid var(--room-border);
 }
 
 .btn-room-cancel {
-    padding: 10px 17px;
+    min-height: 36px;
+    padding: 8px 14px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 8px;
     background: #737e85;
     color: white;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 768px) {
+    .room-page {
+        padding: 12px;
+    }
+
+    .room-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .room-toolbar {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .room-stat {
+        padding: 12px;
+    }
+}
+
+@media (max-width: 576px) {
+    .room-heading h4 {
+        font-size: 17px;
+    }
+
+    .btn-room-primary {
+        min-height: 38px;
+        font-size: 11px;
+    }
+
+    .room-stat strong {
+        font-size: 17px;
+    }
+}
+
+/* SWEETALERT */
+
+.swal-room-popup {
+    border-radius: 18px !important;
+    padding: 25px !important;
+    font-family: inherit;
+}
+
+.swal-room-popup .swal2-title {
+    color: #173b38;
+    font-size: 21px;
+    font-weight: 700;
+}
+
+.swal-room-popup .swal2-html-container {
+    color: #718582;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.swal-room-popup .swal2-styled {
+    padding: 10px 20px;
+    border-radius: 9px;
     font-size: 12px;
     font-weight: 600;
 }
 
-.room-empty {
-    padding: 55px 20px;
-    color: #84958f;
-    text-align: center;
-}
-
-.room-empty i {
-    display: block;
-    margin-bottom: 12px;
-    color: var(--room-primary);
-    font-size: 35px;
-}
-
-@media(max-width:768px) {
-    .room-page {
-        padding: 15px 12px;
-    }
+.swal-room-popup .swal2-styled:focus {
+    box-shadow: none;
 }
 </style>
 
 <div class="room-page">
 
     <!-- HEADER HALAMAN -->
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+    <div class="room-heading">
         <div>
-            <h4 class="fw-bold mb-1">Manajemen Data Ruangan</h4>
-            <p class="text-muted mb-0">
-                Kelola informasi ruangan Smart Education Parepare.
-            </p>
+            <h4></h4>
+            <p></p>
         </div>
 
-        <div class="room-toolbar mb-0">
-            <button type="button"
-                    class="btn-room-primary"
-                    data-bs-toggle="modal"
-                    data-bs-target="#modalTambahRuangan">
+        <?php if ($can_manage_ruangan): ?>
+        <div class="room-toolbar">
+            <button
+                type="button"
+                class="btn-room-primary"
+                data-bs-toggle="modal"
+                data-bs-target="#modalTambahRuangan"
+            >
                 <i class="bi bi-plus-lg"></i>
                 Tambah Ruangan Baru
             </button>
         </div>
+        <?php endif; ?>
     </div>
 
-    <!-- NOTIFIKASI -->
-    <?php if ($flash = get_flash()): ?>
-        <div class="alert alert-<?= htmlspecialchars($flash['type'] ?? 'info') ?> alert-dismissible fade show">
-            <?= htmlspecialchars($flash['message'] ?? '') ?>
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"></button>
-        </div>
-    <?php endif; ?>
-
     <!-- STATISTIK -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
 
         <div class="col-md-4">
             <div class="room-stat">
-                <small>
-                    <i class="bi bi-door-closed me-2"></i>
-                    Total Ruangan
-                </small>
-                <strong><?= $total_ruangan ?></strong>
+                <div class="room-stat-icon">
+                    <i class="bi bi-door-closed"></i>
+                </div>
+                <div>
+                    <small>Total Ruangan</small>
+                    <strong><?= $total_ruangan ?></strong>
+                </div>
             </div>
         </div>
 
         <div class="col-md-4">
             <div class="room-stat">
-                <small>
-                    <i class="bi bi-check-circle me-2"></i>
-                    Ruangan Aktif
-                </small>
-                <strong><?= $total_aktif ?></strong>
+                <div class="room-stat-icon">
+                    <i class="bi bi-check-circle"></i>
+                </div>
+                <div>
+                    <small>Ruangan Aktif</small>
+                    <strong><?= $total_aktif ?></strong>
+                </div>
             </div>
         </div>
 
         <div class="col-md-4">
             <div class="room-stat">
-                <small>
-                    <i class="bi bi-pause-circle me-2"></i>
-                    Ruangan Non-Aktif
-                </small>
-                <strong><?= $total_nonaktif ?></strong>
+                <div class="room-stat-icon">
+                    <i class="bi bi-pause-circle"></i>
+                </div>
+                <div>
+                    <small>Ruangan Non-Aktif</small>
+                    <strong><?= $total_nonaktif ?></strong>
+                </div>
             </div>
         </div>
 
     </div>
 
     <!-- PENCARIAN DAN FILTER -->
-    <div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="room-search-card">
         <div class="card-body">
             <form method="GET" class="row g-2 align-items-center">
 
@@ -445,10 +675,12 @@ require_once BASEPATH . '/includes/navbar.php';
                 <div class="col-md-3">
                     <select name="status" class="form-select">
                         <option value="">Semua Status</option>
+
                         <option value="Aktif"
                             <?= $filter_status === 'Aktif' ? 'selected' : '' ?>>
                             Aktif
                         </option>
+
                         <option value="Non-Aktif"
                             <?= $filter_status === 'Non-Aktif' ? 'selected' : '' ?>>
                             Non-Aktif
@@ -458,11 +690,14 @@ require_once BASEPATH . '/includes/navbar.php';
 
                 <div class="col-md-3 d-flex gap-2">
                     <button type="submit" class="btn btn-success">
-                        <i class="bi bi-search"></i> Cari
+                        <i class="bi bi-search"></i>
+                        Cari
                     </button>
 
-                    <a href="<?= base_url('modules/ruangan/index.php') ?>"
-                       class="btn btn-outline-secondary">
+                    <a
+                        href="<?= base_url('modules/ruangan/index.php') ?>"
+                        class="btn btn-outline-secondary"
+                    >
                         Reset
                     </a>
                 </div>
@@ -472,7 +707,7 @@ require_once BASEPATH . '/includes/navbar.php';
     </div>
 
     <!-- DAFTAR RUANGAN -->
-    <div class="row g-4">
+    <div class="row g-3">
 
         <?php if (empty($ruangan_list)): ?>
 
@@ -495,8 +730,8 @@ require_once BASEPATH . '/includes/navbar.php';
 
                         <div class="room-card-header">
 
-                            <span class="badge bg-light text-dark">
-                                Ruangan #<?= (int)$r['id_ruangan'] ?>
+                            <span class="room-number">
+                                <?= htmlspecialchars($r['kode_ruangan'] ?: ('R' . str_pad((string)$r['id_ruangan'], 3, '0', STR_PAD_LEFT))) ?>
                             </span>
 
                             <?php if ($r['status_ruangan'] === 'Aktif'): ?>
@@ -513,7 +748,7 @@ require_once BASEPATH . '/includes/navbar.php';
 
                         <div class="room-card-body">
 
-                            <div class="room-heading">
+                            <div class="room-heading-info">
 
                                 <div class="room-icon">
                                     <i class="bi bi-door-closed-fill"></i>
@@ -525,28 +760,38 @@ require_once BASEPATH . '/includes/navbar.php';
                                     </h5>
 
                                     <div class="room-info">
-                                        <i class="bi bi-people me-1"></i>
-                                        Kapasitas:
-                                        <strong>
-                                            <?= (int)$r['kapasitas'] ?> Siswa
-                                        </strong>
+                                        <i class="bi bi-people"></i>
+                                        <span>
+                                            Kapasitas:
+                                            <strong>
+                                                <?= (int)$r['kapasitas'] ?> Siswa
+                                            </strong>
+                                        </span>
                                     </div>
 
                                     <div class="room-info">
-                                        <i class="bi bi-geo-alt me-1"></i>
-                                        <?= htmlspecialchars($r['lokasi']) ?>
+                                        <i class="bi bi-geo-alt"></i>
+                                        <span>
+                                            <?= htmlspecialchars($r['lokasi']) ?>
+                                        </span>
                                     </div>
 
                                     <div class="room-info">
-                                        <i class="bi bi-calendar-check me-1"></i>
-                                        <?= (int)$r['total_kelas'] ?> Kelas
+                                        <i class="bi bi-calendar-check"></i>
+                                        <span>
+                                            <?= (int)$r['total_kelas'] ?> Kelas
+                                        </span>
                                     </div>
                                 </div>
 
                             </div>
 
                             <div class="room-facilities">
-                                <small>Fasilitas Ruangan</small>
+                                <small>
+                                    <i class="bi bi-stars me-1"></i>
+                                    Fasilitas Ruangan
+                                </small>
+
                                 <p>
                                     <?= htmlspecialchars(
                                         $r['fasilitas'] ?: 'Belum ada informasi fasilitas'
@@ -554,8 +799,10 @@ require_once BASEPATH . '/includes/navbar.php';
                                 </p>
                             </div>
 
+                            <?php if ($can_manage_ruangan): ?>
                             <div class="room-actions">
 
+                                <!-- TOMBOL EDIT -->
                                 <button
                                     type="button"
                                     class="btn-room-edit"
@@ -566,17 +813,23 @@ require_once BASEPATH . '/includes/navbar.php';
                                     Edit Ruangan
                                 </button>
 
+                                <!-- TOMBOL HAPUS -->
                                 <button
                                     type="button"
-                                    class="btn-room-delete"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#modalHapusRuangan<?= (int)$r['id_ruangan'] ?>"
+                                    class="btn-room-delete tombol-hapus-ruangan"
+                                    data-id="<?= (int)$r['id_ruangan'] ?>"
+                                    data-nama="<?= htmlspecialchars(
+                                        $r['nama_ruangan'],
+                                        ENT_QUOTES,
+                                        'UTF-8'
+                                    ) ?>"
                                     title="Hapus Ruangan"
                                 >
                                     <i class="bi bi-trash"></i>
                                 </button>
 
                             </div>
+                            <?php endif; ?>
 
                         </div>
                     </div>
@@ -587,23 +840,44 @@ require_once BASEPATH . '/includes/navbar.php';
         <?php endif; ?>
 
     </div>
+
+    <?php if ($pg_ruangan['total_rows'] > 0): ?>
+        <div class="card border-0 shadow-sm mt-3">
+            <div class="card-body py-3">
+                <?= render_pagination($pg_ruangan['total_rows'], $pg_ruangan['per_page'], $pg_ruangan['current'], ['cari' => $cari, 'status' => $filter_status]); ?>
+            </div>
+        </div>
+    <?php endif; ?>
 </div>
 
-<!-- MODAL TAMBAH RUANGAN -->
-<div class="modal fade room-modal"
-     id="modalTambahRuangan"
-     tabindex="-1"
-     aria-hidden="true">
+<?php if ($can_manage_ruangan): ?>
+<!-- ========================================
+     MODAL TAMBAH RUANGAN
+========================================= -->
 
+<div
+    class="modal fade room-modal"
+    id="modalTambahRuangan"
+    tabindex="-1"
+    aria-hidden="true"
+>
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
 
-            <form action="<?= base_url('modules/ruangan/create.php') ?>"
-                  method="POST">
+            <form
+                action="<?= base_url('modules/ruangan/create.php') ?>"
+                method="POST"
+                class="form-konfirmasi"
+                data-judul="Tambah Ruangan?"
+                data-pesan="Apakah Anda yakin ingin menambahkan ruangan ini?"
+                data-tombol="Ya, Tambahkan"
+            >
 
-                <input type="hidden"
-                       name="csrf_token"
-                       value="<?= htmlspecialchars($csrf_token) ?>">
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= htmlspecialchars($csrf_token) ?>"
+                >
 
                 <div class="modal-header">
                     <h5 class="modal-title">
@@ -611,9 +885,11 @@ require_once BASEPATH . '/includes/navbar.php';
                         Tambah Ruangan Baru
                     </h5>
 
-                    <button type="button"
-                            class="btn-close"
-                            data-bs-dismiss="modal"></button>
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                    ></button>
                 </div>
 
                 <div class="modal-body">
@@ -661,6 +937,7 @@ require_once BASEPATH . '/includes/navbar.php';
                                 <option value="Aktif" selected>
                                     Aktif
                                 </option>
+
                                 <option value="Non-Aktif">
                                     Non-Aktif
                                 </option>
@@ -699,9 +976,11 @@ require_once BASEPATH . '/includes/navbar.php';
 
                 <div class="modal-footer">
 
-                    <button type="button"
-                            class="btn-room-cancel"
-                            data-bs-dismiss="modal">
+                    <button
+                        type="button"
+                        class="btn-room-cancel"
+                        data-bs-dismiss="modal"
+                    >
                         Batal
                     </button>
 
@@ -718,27 +997,42 @@ require_once BASEPATH . '/includes/navbar.php';
     </div>
 </div>
 
-<!-- MODAL EDIT DAN HAPUS -->
+<!-- ========================================
+     MODAL EDIT RUANGAN
+========================================= -->
+
 <?php foreach ($ruangan_list as $r): ?>
 
-    <!-- MODAL EDIT -->
-    <div class="modal fade room-modal"
-         id="modalEditRuangan<?= (int)$r['id_ruangan'] ?>"
-         tabindex="-1">
+    <div
+        class="modal fade room-modal"
+        id="modalEditRuangan<?= (int)$r['id_ruangan'] ?>"
+        tabindex="-1"
+        aria-hidden="true"
+    >
 
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
 
-                <form action="<?= base_url('modules/ruangan/edit.php') ?>"
-                      method="POST">
+                <form
+                    action="<?= base_url('modules/ruangan/edit.php') ?>"
+                    method="POST"
+                    class="form-konfirmasi"
+                    data-judul="Simpan Perubahan?"
+                    data-pesan="Apakah Anda yakin ingin menyimpan perubahan data ruangan ini?"
+                    data-tombol="Ya, Simpan"
+                >
 
-                    <input type="hidden"
-                           name="csrf_token"
-                           value="<?= htmlspecialchars($csrf_token) ?>">
+                    <input
+                        type="hidden"
+                        name="csrf_token"
+                        value="<?= htmlspecialchars($csrf_token) ?>"
+                    >
 
-                    <input type="hidden"
-                           name="id_ruangan"
-                           value="<?= (int)$r['id_ruangan'] ?>">
+                    <input
+                        type="hidden"
+                        name="id_ruangan"
+                        value="<?= (int)$r['id_ruangan'] ?>"
+                    >
 
                     <div class="modal-header">
                         <h5 class="modal-title">
@@ -746,9 +1040,11 @@ require_once BASEPATH . '/includes/navbar.php';
                             Edit Data Ruangan
                         </h5>
 
-                        <button type="button"
-                                class="btn-close"
-                                data-bs-dismiss="modal"></button>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                        ></button>
                     </div>
 
                     <div class="modal-body">
@@ -795,13 +1091,17 @@ require_once BASEPATH . '/includes/navbar.php';
                                     class="form-select"
                                     required
                                 >
-                                    <option value="Aktif"
-                                        <?= $r['status_ruangan'] === 'Aktif' ? 'selected' : '' ?>>
+                                    <option
+                                        value="Aktif"
+                                        <?= $r['status_ruangan'] === 'Aktif' ? 'selected' : '' ?>
+                                    >
                                         Aktif
                                     </option>
 
-                                    <option value="Non-Aktif"
-                                        <?= $r['status_ruangan'] === 'Non-Aktif' ? 'selected' : '' ?>>
+                                    <option
+                                        value="Non-Aktif"
+                                        <?= $r['status_ruangan'] === 'Non-Aktif' ? 'selected' : '' ?>
+                                    >
                                         Non-Aktif
                                     </option>
                                 </select>
@@ -840,9 +1140,11 @@ require_once BASEPATH . '/includes/navbar.php';
 
                     <div class="modal-footer">
 
-                        <button type="button"
-                                class="btn-room-cancel"
-                                data-bs-dismiss="modal">
+                        <button
+                            type="button"
+                            class="btn-room-cancel"
+                            data-bs-dismiss="modal"
+                        >
                             Batal
                         </button>
 
@@ -859,67 +1161,207 @@ require_once BASEPATH . '/includes/navbar.php';
         </div>
     </div>
 
-    <!-- MODAL HAPUS -->
-    <div class="modal fade"
-         id="modalHapusRuangan<?= (int)$r['id_ruangan'] ?>"
-         tabindex="-1">
-
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content border-0 rounded-4">
-
-                <form action="<?= base_url('modules/ruangan/delete.php') ?>"
-                      method="POST">
-
-                    <input type="hidden"
-                           name="csrf_token"
-                           value="<?= htmlspecialchars($csrf_token) ?>">
-
-                    <input type="hidden"
-                           name="id_ruangan"
-                           value="<?= (int)$r['id_ruangan'] ?>">
-
-                    <div class="modal-header">
-                        <h5 class="modal-title fw-bold">
-                            Konfirmasi Hapus Ruangan
-                        </h5>
-
-                        <button type="button"
-                                class="btn-close"
-                                data-bs-dismiss="modal"></button>
-                    </div>
-
-                    <div class="modal-body">
-                        Apakah Anda yakin ingin menghapus ruangan
-                        <strong>
-                            <?= htmlspecialchars($r['nama_ruangan']) ?>
-                        </strong>?
-
-                        <p class="text-muted small mt-2 mb-0">
-                            Data yang sudah dihapus tidak dapat dikembalikan.
-                        </p>
-                    </div>
-
-                    <div class="modal-footer">
-
-                        <button type="button"
-                                class="btn btn-secondary"
-                                data-bs-dismiss="modal">
-                            Batal
-                        </button>
-
-                        <button type="submit" class="btn btn-danger">
-                            <i class="bi bi-trash"></i>
-                            Ya, Hapus
-                        </button>
-
-                    </div>
-
-                </form>
-
-            </div>
-        </div>
-    </div>
-
 <?php endforeach; ?>
+<?php endif; ?>
+
+
+<!-- ========================================
+     SWEETALERT2
+========================================= -->
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    const warnaUtama = '#287e72';
+
+    // KONFIGURASI SWEETALERT
+    const notifikasi = Swal.mixin({
+        confirmButtonColor: warnaUtama,
+        cancelButtonColor: '#737e85',
+        buttonsStyling: true,
+        customClass: {
+            popup: 'swal-room-popup'
+        }
+    });
+
+
+    // =====================================
+    // 1. NOTIFIKASI BERHASIL / GAGAL
+    // =====================================
+
+    const flash = <?= json_encode(
+        $flash,
+        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
+    ) ?>;
+
+    if (flash && flash.message) {
+
+        const berhasil = flash.type === 'success';
+
+        notifikasi.fire({
+            icon: berhasil ? 'success' : 'error',
+            title: berhasil ? 'Berhasil!' : 'Terjadi Kesalahan',
+            text: flash.message,
+            confirmButtonText: 'Mengerti',
+            confirmButtonColor: berhasil ? warnaUtama : '#dc3545',
+            allowOutsideClick: false
+        });
+    }
+
+
+    // =====================================
+    // 2. KONFIRMASI TAMBAH DAN EDIT
+    // =====================================
+
+    document.querySelectorAll('.form-konfirmasi').forEach(function (form) {
+
+        form.addEventListener('submit', function (event) {
+
+            // Jika sudah dikonfirmasi, lanjutkan submit
+            if (form.dataset.dikonfirmasi === 'ya') {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (form.dataset.menunggu === 'ya') {
+                return;
+            }
+
+            form.dataset.menunggu = 'ya';
+
+            notifikasi.fire({
+                icon: 'question',
+                title: form.dataset.judul,
+                text: form.dataset.pesan,
+                showCancelButton: true,
+                confirmButtonText: form.dataset.tombol,
+                cancelButtonText: 'Batal',
+                confirmButtonColor: warnaUtama,
+                cancelButtonColor: '#737e85',
+                reverseButtons: true,
+                focusCancel: true
+            }).then(function (result) {
+
+                if (result.isConfirmed) {
+
+                    form.dataset.dikonfirmasi = 'ya';
+
+                    notifikasi.fire({
+                        title: 'Sedang Memproses...',
+                        text: 'Mohon tunggu sebentar.',
+                        allowOutsideClick: false,
+                        allowEscapeKey: false,
+                        showConfirmButton: false,
+                        didOpen: function () {
+                            Swal.showLoading();
+                        }
+                    });
+
+                    form.requestSubmit();
+
+                } else {
+
+                    form.dataset.menunggu = 'tidak';
+
+                }
+
+            });
+
+        });
+
+    });
+
+
+    // =====================================
+    // 3. KONFIRMASI HAPUS RUANGAN
+    // =====================================
+
+    document.querySelectorAll('.tombol-hapus-ruangan').forEach(function (button) {
+
+        button.addEventListener('click', function () {
+
+            const id = this.dataset.id;
+            const nama = this.dataset.nama;
+
+            notifikasi.fire({
+                icon: 'warning',
+                title: 'Hapus Ruangan?',
+                html: 'Apakah Anda yakin ingin menghapus ruangan <strong>' +
+                      escapeHtml(nama) +
+                      '</strong>?<br><br>' +
+                      '<small>Data yang sudah dihapus tidak dapat dikembalikan.</small>',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Hapus',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#737e85',
+                reverseButtons: true,
+                focusCancel: true
+            }).then(function (result) {
+
+                if (result.isConfirmed) {
+
+                    // BUAT FORM PENGHAPUSAN
+                    const form = document.createElement('form');
+
+                    form.method = 'POST';
+                    form.action = <?= json_encode(
+                        base_url('modules/ruangan/delete.php')
+                    ) ?>;
+
+                    const csrf = document.createElement('input');
+                    csrf.type = 'hidden';
+                    csrf.name = 'csrf_token';
+                    csrf.value = <?= json_encode($csrf_token) ?>;
+
+                    const inputId = document.createElement('input');
+                    inputId.type = 'hidden';
+                    inputId.name = 'id_ruangan';
+                    inputId.value = id;
+
+                    form.appendChild(csrf);
+                    form.appendChild(inputId);
+
+                    document.body.appendChild(form);
+
+                    notifikasi.fire({
+                        title: 'Sedang Menghapus...',
+                        text: 'Mohon tunggu sebentar.',
+                        allowOutsideClick: false,
+                        allowEscapeKey: false,
+                        showConfirmButton: false,
+                        didOpen: function () {
+                            Swal.showLoading();
+                        }
+                    });
+
+                    form.submit();
+                }
+
+            });
+
+        });
+
+    });
+
+
+    // =====================================
+    // 4. PENGAMAN TEKS NAMA RUANGAN
+    // =====================================
+
+    function escapeHtml(text) {
+
+        const div = document.createElement('div');
+
+        div.textContent = text;
+
+        return div.innerHTML;
+    }
+
+});
+</script>
 
 <?php require_once BASEPATH . '/includes/footer.php'; ?>

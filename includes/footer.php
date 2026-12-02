@@ -51,7 +51,7 @@ if ($flash_type === 'danger' || $flash_type === 'error') {
 
             <div>
                 <span class="text-mint-darker fw-medium">
-                    Sistem Informasi Pengelolaan Data Siswa & Pembayaran
+                    Sistem Informasi Pengelolaan Data Siswa 
                 </span>
             </div>
         </div>
@@ -86,6 +86,86 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 <?php endif; ?>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // 1. Konfirmasi Logout
+    document.querySelectorAll('a.logout-link').forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            var targetUrl = this.getAttribute('href');
+            Swal.fire({
+                icon: 'question',
+                title: 'Konfirmasi Logout',
+                text: 'Apakah Anda yakin ingin keluar dari akun?',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Logout',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                reverseButtons: true
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    window.location.href = targetUrl;
+                }
+            });
+        });
+    });
+
+    // 2. Pop-up Konfirmasi Global untuk Form dengan atribut data-confirm
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || !form.dataset || !form.dataset.confirm) {
+            return;
+        }
+        if (form.dataset.confirmed === 'true') {
+            return;
+        }
+        e.preventDefault();
+        Swal.fire({
+            icon: form.dataset.confirmIcon || 'warning',
+            title: form.dataset.confirmTitle || 'Konfirmasi Tindakan',
+            text: form.dataset.confirm,
+            showCancelButton: true,
+            confirmButtonText: form.dataset.confirmOk || 'Ya, Lanjutkan',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: form.dataset.confirmColor || '#27877B',
+            cancelButtonColor: '#6c757d',
+            reverseButtons: true
+        }).then(function (result) {
+            if (result.isConfirmed) {
+                form.dataset.confirmed = 'true';
+                form.submit();
+            }
+        });
+    });
+
+    // 3. Pop-up Konfirmasi Global untuk Link dengan atribut data-confirm
+    document.addEventListener('click', function (e) {
+        var link = e.target.closest('a[data-confirm]');
+        if (!link) {
+            return;
+        }
+        e.preventDefault();
+        var href = link.getAttribute('href');
+        Swal.fire({
+            icon: link.dataset.confirmIcon || 'warning',
+            title: link.dataset.confirmTitle || 'Konfirmasi Tindakan',
+            text: link.dataset.confirm,
+            showCancelButton: true,
+            confirmButtonText: link.dataset.confirmOk || 'Ya, Lanjutkan',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: link.dataset.confirmColor || '#27877B',
+            cancelButtonColor: '#6c757d',
+            reverseButtons: true
+        }).then(function (result) {
+            if (result.isConfirmed && href) {
+                window.location.href = href;
+            }
+        });
+    });
+});
+</script>
 
 </body>
 </html>

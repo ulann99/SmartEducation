@@ -1,7 +1,6 @@
-
 <?php
 /**
- * PENGATURAN HAK AKSES
+ * PENGATURAN HAK AKSES (RBAC TETAP)
  * SMART EDUCATION PAREPARE
  */
 
@@ -13,99 +12,22 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-require_login();
+require_permission('hak_akses', 'view');
 
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
-
-$page_title = 'Pengaturan Hak Akses';
+$current_page = 'hak_akses';
+$page_title = 'Informasi Hak Akses (RBAC)';
 
 require_once $root . '/includes/header.php';
 require_once $root . '/includes/sidebar.php';
 require_once $root . '/includes/navbar.php';
 
-// Matriks hak akses
-$permissions = [
-    [
-        'module' => 'Dashboard',
-        'superadmin' => 'Kelola',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat'
-    ],
-    [
-        'module' => 'Manajemen Pengguna',
-        'superadmin' => 'Kelola',
-        'admin' => '-',
-        'siswa' => '-'
-    ],
-    [
-        'module' => 'Manajemen Administrator',
-        'superadmin' => 'Kelola',
-        'admin' => '-',
-        'siswa' => '-'
-    ],
-    [
-        'module' => 'Data Siswa',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat Data Sendiri'
-    ],
-    [
-        'module' => 'Paket Belajar',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat'
-    ],
-    [
-        'module' => 'Data Tutor',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat'
-    ],
-    [
-        'module' => 'Data Ruangan',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => '-'
-    ],
-    [
-        'module' => 'Data Kelas',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat Jadwal'
-    ],
-    [
-        'module' => 'Pembayaran',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat Data Sendiri'
-    ],
-    [
-        'module' => 'Riwayat Pembayaran',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat Data Sendiri'
-    ],
-    [
-        'module' => 'Analisis RFM',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => '-'
-    ],
-    [
-        'module' => 'Penjadwalan Otomatis',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => '-'
-    ],
-    [
-        'module' => 'Informasi Jadwal',
-        'superadmin' => 'Pantau',
-        'admin' => 'Kelola',
-        'siswa' => 'Lihat'
-    ],
+$matrix = rbac_fixed_matrix();
+
+$level_meta = [
+    'manage'  => ['label' => 'Kelola Penuh', 'class' => 'permission-manage',  'icon' => 'bi-check-circle-fill'],
+    'monitor' => ['label' => 'Pantau',       'class' => 'permission-monitor', 'icon' => 'bi-eye-fill'],
+    'view'    => ['label' => 'Lihat',        'class' => 'permission-view',    'icon' => 'bi-journal-text'],
+    'none'    => ['label' => 'Tidak Ada',    'class' => 'permission-none',    'icon' => 'bi-dash-circle'],
 ];
 ?>
 
@@ -113,10 +35,9 @@ $permissions = [
 
     <div class="access-heading">
         <div>
-            <h3>Pengaturan Hak Akses</h3>
+            <h3>Pengaturan &amp; Informasi Hak Akses (RBAC)</h3>
             <p>
-                Informasi pembagian kewenangan pengguna dalam sistem
-                Smart Education Parepare.
+                Pembagian kewenangan sistem menggunakan Role-Based Access Control (RBAC) yang ditetapkan secara tetap berdasarkan role pengguna.
             </p>
         </div>
     </div>
@@ -126,11 +47,11 @@ $permissions = [
 
         <div class="role-card">
             <div class="role-icon super">
-                <i class="bi bi-shield-lock"></i>
+                <i class="bi bi-shield-lock-fill"></i>
             </div>
             <div>
-                <h5>Super Admin</h5>
-                <p>Mengelola akun dan mengawasi sistem.</p>
+                <h5>Super Admin <span class="badge bg-success-subtle text-success border ms-1">Akses Penuh</span></h5>
+                <p>Memiliki kewenangan penuh terhadap seluruh menu, data, pengelolaan pengguna, administrator, pengaturan pembayaran, dan operasional sistem.</p>
             </div>
         </div>
 
@@ -139,113 +60,96 @@ $permissions = [
                 <i class="bi bi-person-gear"></i>
             </div>
             <div>
-                <h5>Admin</h5>
-                <p>Mengelola operasional bimbingan belajar.</p>
+                <h5>Admin <span class="badge bg-primary-subtle text-primary border ms-1">Operasional</span></h5>
+                <p>Mengelola data operasional bimbel: siswa, pendaftaran, paket belajar, tutor, ruangan, kelas, penjadwalan CSP, informasi jadwal, pembayaran, dan analisis RFM.</p>
             </div>
         </div>
 
         <div class="role-card">
             <div class="role-icon siswa">
-                <i class="bi bi-mortarboard"></i>
+                <i class="bi bi-mortarboard-fill"></i>
             </div>
             <div>
-                <h5>Siswa/Orang Tua</h5>
-                <p>Mengakses informasi dan data pribadi.</p>
+                <h5>Siswa / Orang Tua <span class="badge bg-info-subtle text-dark border ms-1">Portal Siswa</span></h5>
+                <p>Mengakses portal pribadi untuk melihat profil, pendaftaran paket, jadwal kelas milik sendiri, tagihan, serta mengunggah bukti pembayaran dan bukti siswa aktif.</p>
             </div>
         </div>
 
     </div>
 
-    <!-- TABEL HAK AKSES -->
+    <!-- TABEL HAK AKSES INFORMATIF (READ-ONLY RBAC) -->
     <div class="access-card">
 
-        <div class="access-card-heading">
+        <div class="access-card-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <h5>Matriks Hak Akses Pengguna</h5>
+                <h5>Matriks Hak Akses Role-Based Access Control (RBAC)</h5>
                 <p>
-                    Pembagian kewenangan berdasarkan role pengguna.
+                    Hak akses ditetapkan secara baku oleh sistem dan divalidasi langsung di sisi backend pada setiap halaman dan aksi.
                 </p>
             </div>
+            <span class="badge bg-light text-dark border px-3 py-2">
+                <i class="bi bi-lock-fill text-success me-1"></i> Kebijakan RBAC Tetap
+            </span>
         </div>
 
         <div class="table-responsive">
-
             <table class="access-table">
-
                 <thead>
                     <tr>
-                        <th>No.</th>
+                        <th style="width:55px;">No.</th>
                         <th>Modul Sistem</th>
                         <th>Super Admin</th>
                         <th>Admin</th>
-                        <th>Siswa/Orang Tua</th>
+                        <th>Siswa / Orang Tua</th>
                     </tr>
                 </thead>
-
                 <tbody>
-                    <?php foreach ($permissions as $index => $permission): ?>
+                    <?php $no = 1; ?>
+                    <?php foreach ($matrix as $mkey => $info): ?>
                         <tr>
-                            <td><?= $index + 1; ?></td>
-
+                            <td><?= $no++; ?></td>
                             <td>
-                                <strong>
-                                    <?= htmlspecialchars($permission['module']); ?>
-                                </strong>
+                                <strong><?= htmlspecialchars($info['label'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                                <small class="d-block text-muted">Modul: <code><?= htmlspecialchars($mkey, ENT_QUOTES, 'UTF-8'); ?></code></small>
                             </td>
-
-                            <?php foreach (['superadmin', 'admin', 'siswa'] as $role): ?>
+                            <?php foreach (['superadmin', 'admin', 'siswa_orang_tua'] as $rKey): ?>
+                                <?php
+                                $lvl = $info[$rKey] ?? 'none';
+                                $meta = $level_meta[$lvl] ?? $level_meta['none'];
+                                ?>
                                 <td>
-                                    <?php
-                                    $value = $permission[$role];
-
-                                    $class = 'permission-none';
-
-                                    if ($value === 'Kelola') {
-                                        $class = 'permission-manage';
-                                    } elseif ($value === 'Pantau') {
-                                        $class = 'permission-monitor';
-                                    } elseif ($value !== '-') {
-                                        $class = 'permission-view';
-                                    }
-                                    ?>
-
-                                    <span class="permission-badge <?= $class; ?>">
-                                        <?= htmlspecialchars($value); ?>
+                                    <span class="permission-badge <?= $meta['class']; ?>">
+                                        <i class="bi <?= $meta['icon']; ?> me-1"></i>
+                                        <?= htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?>
                                     </span>
                                 </td>
                             <?php endforeach; ?>
-
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
-
             </table>
-
         </div>
 
         <!-- KETERANGAN -->
         <div class="legend">
-            <h6>Keterangan Hak Akses</h6>
+            <h6>Keterangan Tingkat Kewenangan</h6>
 
             <div class="legend-items">
                 <span>
                     <i class="legend-dot manage"></i>
-                    Kelola: Mengelola data
+                    <strong>Kelola Penuh:</strong> Tambah, lihat, ubah, verifikasi, dan hapus data
                 </span>
-
                 <span>
                     <i class="legend-dot monitor"></i>
-                    Pantau: Melihat dan mengawasi
+                    <strong>Pantau:</strong> Melihat dan memantau data sistem
                 </span>
-
                 <span>
                     <i class="legend-dot view"></i>
-                    Lihat: Melihat informasi
+                    <strong>Lihat:</strong> Melihat informasi sesuai kepemilikan akun
                 </span>
-
                 <span>
                     <i class="legend-dot none"></i>
-                    - : Tidak memiliki akses
+                    <strong>Tidak Ada:</strong> Akses diblokir pada menu dan URL langsung
                 </span>
             </div>
         </div>
@@ -253,13 +157,11 @@ $permissions = [
     </div>
 
     <div class="access-note">
-        <i class="bi bi-info-circle"></i>
+        <i class="bi bi-shield-check"></i>
         <div>
-            <strong>Informasi</strong>
+            <strong>Keamanan Berbasis Role (Backend Enforcement)</strong>
             <p>
-                Matriks ini merupakan ringkasan pembagian kewenangan
-                setiap role. Hak akses aktual tetap mengikuti pemeriksaan
-                role dan pembatasan akses pada masing-masing halaman sistem.
+                Setiap halaman dan endpoint backend memeriksa role pengguna melalui fungsi <code>require_permission()</code> dan <code>require_roles()</code>. Pengguna tidak dapat mengakses halaman di luar kewenangannya meskipun mencoba membuka URL secara langsung.
             </p>
         </div>
     </div>
@@ -287,7 +189,7 @@ $permissions = [
 .access-heading p {
     margin: 0;
     color: #718582;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .role-cards {
@@ -299,7 +201,7 @@ $permissions = [
 
 .role-card {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 13px;
     padding: 19px;
     background: white;
@@ -318,23 +220,12 @@ $permissions = [
     font-size: 21px;
 }
 
-.role-icon.super {
-    background: #e8fdff;
-    color: #287e72;
-}
-
-.role-icon.admin {
-    background: #eaf1ff;
-    color: #4268a8;
-}
-
-.role-icon.siswa {
-    background: #eff8e9;
-    color: #648b43;
-}
+.role-icon.super { background: #e8fdff; color: #287e72; }
+.role-icon.admin { background: #eaf1ff; color: #4268a8; }
+.role-icon.siswa { background: #eff8e9; color: #648b43; }
 
 .role-card h5 {
-    margin: 0 0 5px;
+    margin: 0 0 6px;
     color: #173b38;
     font-size: 13px;
     font-weight: 700;
@@ -343,7 +234,7 @@ $permissions = [
 .role-card p {
     margin: 0;
     color: #718582;
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.6;
 }
 
@@ -382,15 +273,17 @@ $permissions = [
     padding: 14px 12px;
     background: #f5fbfa;
     color: #52736c;
-    font-size: 11px;
+    font-size: 12px;
     text-align: left;
+    border-bottom: 1px solid #e4f0ed;
 }
 
 .access-table td {
-    padding: 14px 12px;
+    padding: 13px 12px;
     color: #526b65;
-    font-size: 11px;
+    font-size: 12px;
     border-bottom: 1px solid #edf3f1;
+    vertical-align: middle;
 }
 
 .access-table td strong {
@@ -399,34 +292,18 @@ $permissions = [
 }
 
 .permission-badge {
-    display: inline-block;
-    min-width: 65px;
-    padding: 6px 9px;
-    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 11px;
     border-radius: 20px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 
-.permission-manage {
-    background: #e3f7f1;
-    color: #20765f;
-}
-
-.permission-monitor {
-    background: #e8fdff;
-    color: #287e72;
-}
-
-.permission-view {
-    background: #edf2ff;
-    color: #4968a5;
-}
-
-.permission-none {
-    background: #f1f3f3;
-    color: #87938f;
-}
+.permission-manage { background: #e3f7f1; color: #19735a; }
+.permission-monitor { background: #e8fdff; color: #287e72; }
+.permission-view { background: #edf2ff; color: #4968a5; }
+.permission-none { background: #f1f3f3; color: #87938f; }
 
 .legend {
     margin-top: 23px;
@@ -444,38 +321,27 @@ $permissions = [
 .legend-items {
     display: flex;
     flex-wrap: wrap;
-    gap: 15px 22px;
+    gap: 14px 24px;
 }
 
 .legend-items span {
     display: flex;
     align-items: center;
     gap: 7px;
-    color: #718582;
-    font-size: 10px;
+    color: #55766f;
+    font-size: 11px;
 }
 
 .legend-dot {
-    width: 9px;
-    height: 9px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
 }
 
-.legend-dot.manage {
-    background: #20765f;
-}
-
-.legend-dot.monitor {
-    background: #287e72;
-}
-
-.legend-dot.view {
-    background: #4968a5;
-}
-
-.legend-dot.none {
-    background: #aab4b0;
-}
+.legend-dot.manage { background: #20765f; }
+.legend-dot.monitor { background: #287e72; }
+.legend-dot.view { background: #4968a5; }
+.legend-dot.none { background: #aab4b0; }
 
 .access-note {
     display: flex;
@@ -489,37 +355,17 @@ $permissions = [
     color: #287e72;
 }
 
-.access-note > i {
-    font-size: 19px;
-}
-
-.access-note strong {
-    display: block;
-    margin-bottom: 4px;
-    font-size: 12px;
-}
-
-.access-note p {
-    margin: 0;
-    color: #55766f;
-    font-size: 11px;
-    line-height: 1.7;
-}
+.access-note > i { font-size: 20px; }
+.access-note strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.access-note p { margin: 0; color: #55766f; font-size: 12px; line-height: 1.7; }
 
 @media (max-width: 900px) {
-    .role-cards {
-        grid-template-columns: 1fr;
-    }
+    .role-cards { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 768px) {
-    .access-page {
-        padding: 20px 15px;
-    }
-
-    .access-card {
-        padding: 16px;
-    }
+    .access-page { padding: 20px 15px; }
+    .access-card { padding: 16px; }
 }
 </style>
 

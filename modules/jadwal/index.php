@@ -10,27 +10,99 @@ define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
 require_once __DIR__ . '/csp_solver.php';
 
-require_roles(['superadmin', 'admin']);
+require_permission('penjadwalan', 'monitor');
 
 $current_page = 'penjadwalan';
 $page_title = 'Penjadwalan Otomatis CSP';
 
 $solver = new CSPSolver($pdo);
 $solver_result = null;
+$can_manage_jadwal = has_permission('penjadwalan', 'manage');
 
-// Menjalankan algoritma CSP + Backtracking
+// Menjalankan algoritma CSP + Backtracking dan langsung menyimpan ke database (khusus role dengan izin manage)
 if (isset($_POST['run_solver'])) {
+    require_permission('penjadwalan', 'manage');
 
     $start_time = microtime(true);
-
     $solver_result = $solver->solve();
-
     $end_time = microtime(true);
 
     $solver_result['execution_time'] = round(
         ($end_time - $start_time) * 1000,
         2
     );
+
+    if (!empty($solver_result['success']) && !empty($solver_result['solution'])) {
+        try {
+            $pdo->beginTransaction();
+
+            $stmt_delete_kelas = $pdo->prepare("DELETE FROM jadwal WHERE id_kelas = :id_kelas");
+            $stmt_jadwal = $pdo->prepare("
+                INSERT INTO jadwal (
+                    kode_jadwal, id_kelas, id_tutor, id_ruangan, hari,
+                    jam_mulai, jam_selesai, status_jadwal, keterangan, metode_pembuatan
+                ) VALUES (
+                    :kode_jadwal, :id_kelas, :id_tutor, :id_ruangan, :hari,
+                    :jam_mulai, :jam_selesai, 'Aktif', 'Dihasilkan oleh Algoritma CSP Backtracking', 'CSP_Backtracking'
+                )
+            ");
+            $stmt_kelas = $pdo->prepare("
+                UPDATE kelas SET
+                    hari = :hari,
+                    jam_mulai = :jam_mulai,
+                    jam_selesai = :jam_selesai,
+                    id_ruangan = :id_ruangan,
+                    id_tutor = :id_tutor
+                WHERE id_kelas = :id_kelas
+            ");
+            $stmt_anggota = $pdo->prepare("SELECT id_siswa FROM anggota_kelas WHERE id_kelas = :id_kelas");
+
+            foreach ($solver_result['solution'] as $solIdx => $sol) {
+                $stmt_delete_kelas->execute([':id_kelas' => $sol['id_kelas']]);
+
+                $kodeJadwal = generate_entity_code($pdo, 'jadwal');
+                $stmt_jadwal->execute([
+                    ':kode_jadwal' => $kodeJadwal,
+                    ':id_kelas'    => $sol['id_kelas'],
+                    ':id_tutor'    => $sol['id_tutor'],
+                    ':id_ruangan'  => $sol['id_ruangan'],
+                    ':hari'        => $sol['hari'],
+                    ':jam_mulai'   => $sol['jam_mulai'],
+                    ':jam_selesai' => $sol['jam_selesai'],
+                ]);
+                $solver_result['solution'][$solIdx]['kode_jadwal'] = $kodeJadwal;
+
+                $stmt_kelas->execute([
+                    ':hari'        => $sol['hari'],
+                    ':jam_mulai'   => $sol['jam_mulai'],
+                    ':jam_selesai' => $sol['jam_selesai'],
+                    ':id_ruangan'  => $sol['id_ruangan'],
+                    ':id_tutor'    => $sol['id_tutor'],
+                    ':id_kelas'    => $sol['id_kelas'],
+                ]);
+
+                $stmt_anggota->execute([':id_kelas' => $sol['id_kelas']]);
+                foreach ($stmt_anggota->fetchAll(PDO::FETCH_COLUMN) as $aid) {
+                    notify_siswa(
+                        $pdo,
+                        (int)$aid,
+                        'Jadwal Kelas Diperbarui',
+                        'Jadwal resmi kelas ' . ($sol['nama_kelas'] ?? '') . ' (' . $kodeJadwal . ') telah ditetapkan: ' . $sol['hari'] . ' ' . substr((string)$sol['jam_mulai'], 0, 5) . '-' . substr((string)$sol['jam_selesai'], 0, 5) . ' WITA bersama ' . ($sol['nama_tutor'] ?? '-') . ' di ' . ($sol['nama_ruangan'] ?? '-') . '.'
+                    );
+                }
+            }
+
+            $pdo->commit();
+            $solver_result['saved_to_db'] = true;
+            $solver_result['message'] = 'Penjadwalan otomatis CSP Backtracking berhasil dijalankan dan langsung tersimpan ke database resmi.';
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $solver_result['saved_to_db'] = false;
+            set_flash('danger', 'Solusi ditemukan, tetapi gagal menyimpan ke database: ' . $e->getMessage());
+        }
+    }
 
     $_SESSION['last_csp_result'] = $solver_result;
 
@@ -41,6 +113,27 @@ if (isset($_POST['run_solver'])) {
 
 $active_classes = $solver->getClasses();
 $available_rooms = $solver->getRooms();
+
+// Muat jadwal hasil CSP Backtracking yang sudah tersimpan di database (untuk tampilan awal / pemantauan)
+$saved_csp_rows = [];
+$stmtSavedCsp = $pdo->query("
+    SELECT
+        j.id_jadwal, j.kode_jadwal, j.id_kelas, j.hari, j.jam_mulai, j.jam_selesai,
+        k.kode_kelas, k.nama_kelas,
+        p.kode_paket, p.nama_paket, p.jenjang,
+        t.nama_tutor,
+        r.nama_ruangan, r.kapasitas AS kapasitas_ruangan,
+        (SELECT COUNT(*) FROM anggota_kelas ak WHERE ak.id_kelas = k.id_kelas) AS total_siswa
+    FROM jadwal j
+    INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+    LEFT JOIN paket_belajar p ON p.id_paket = k.id_paket
+    INNER JOIN tutor t ON t.id_tutor = j.id_tutor
+    INNER JOIN ruangan r ON r.id_ruangan = j.id_ruangan
+    WHERE j.status_jadwal = 'Aktif'
+      AND j.metode_pembuatan = 'CSP_Backtracking'
+    ORDER BY FIELD(j.hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'), j.jam_mulai ASC
+");
+$saved_csp_rows = $stmtSavedCsp->fetchAll(PDO::FETCH_ASSOC);
 
 // Template
 require_once BASEPATH . '/includes/header.php';
@@ -347,46 +440,35 @@ require_once BASEPATH . '/includes/navbar.php';
 
     <div>
         <h1>
-           
+            <i class="bi bi-cpu text-mint me-2"></i>
+            Penjadwalan Otomatis CSP &amp; Backtracking
         </h1>
 
         <p>
-            
+            Penyusunan jadwal kelas otomatis tanpa konflik tutor, ruangan, siswa, dan kapasitas berdasarkan paket belajar.
         </p>
     </div>
 
-    <form method="POST" action="" class="d-flex gap-2">
-
-        <button
-            type="submit"
-            name="run_solver"
-            value="1"
-            class="btn btn-mint">
-
-            <i class="bi bi-cpu-fill"></i>
-            Jalankan Penjadwalan Otomatis (CSP)
-
+    <?php if ($can_manage_jadwal): ?>
+    <form method="POST"
+          action=""
+          class="d-flex gap-2"
+          data-confirm="Jalankan algoritma CSP Backtracking dan simpan otomatis ke jadwal resmi sistem?"
+          data-confirm-title="Konfirmasi Penjadwalan Otomatis"
+          data-confirm-ok="Ya, Jalankan &amp; Simpan CSP"
+          data-confirm-icon="question">
+        <input type="hidden" name="run_solver" value="1">
+        <button type="submit" class="btn btn-mint">
+            <i class="bi bi-play-circle-fill"></i>
+            <?= !empty($solver_result['solution']) ? 'Jalankan Ulang CSP' : 'Jalankan Penjadwalan Otomatis' ?>
         </button>
-
-        <?php if (!empty($solver_result['solution'])): ?>
-
-            <a
-                href="<?= base_url('modules/jadwal/simpan_jadwal.php') ?>"
-                class="btn btn-dark-mint">
-
-                <i class="bi bi-cloud-check-fill"></i>
-                Terapkan ke Database Resmi
-
-            </a>
-
-        <?php endif; ?>
-
     </form>
+    <?php endif; ?>
 
 </div>
 
 <!-- =====================================
-     KARTU KENDALA CSP
+     KARTU INDIKATOR CSP
 ===================================== -->
 
 <div class="row g-3 mb-4">
@@ -399,7 +481,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <i class="bi bi-shield-check text-mint fs-5"></i>
 
                 <h6 class="mb-0">
-                    Kendala 1: Tutor
+                    Indikator 1: Tutor
                 </h6>
 
             </div>
@@ -420,7 +502,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <i class="bi bi-door-closed text-mint fs-5"></i>
 
                 <h6 class="mb-0">
-                    Kendala 2: Ruangan
+                    Indikator 2: Ruangan
                 </h6>
 
             </div>
@@ -441,7 +523,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <i class="bi bi-people text-mint fs-5"></i>
 
                 <h6 class="mb-0">
-                    Kendala 3: Siswa
+                    Indikator 3: Siswa
                 </h6>
 
             </div>
@@ -462,7 +544,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <i class="bi bi-aspect-ratio text-mint fs-5"></i>
 
                 <h6 class="mb-0">
-                    Kendala 4: Kapasitas
+                    Indikator 4: Kapasitas
                 </h6>
 
             </div>
@@ -541,16 +623,13 @@ require_once BASEPATH . '/includes/navbar.php';
 
                     </div>
 
-                    <div>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                    <i class="bi bi-database-check me-1"></i>Tersimpan Otomatis ke Database
+                                </span>
 
-                        <a
-                            href="<?= base_url('modules/jadwal/simpan_jadwal.php') ?>"
-                            class="btn btn-dark-mint">
+                            </div>
 
-                            <i class="bi bi-check2-all"></i>
-                            Terapkan ke Database Resmi
-
-                        </a>
+                        </div>
 
                     </div>
 
@@ -572,16 +651,16 @@ require_once BASEPATH . '/includes/navbar.php';
                 <h5 class="card-title mb-0 fw-bold">
 
                     <i class="bi bi-calendar-week me-2 text-mint"></i>
-                    Hasil Matriks Jadwal Otomatis (Preview)
+                    Hasil Matriks Jadwal Otomatis (Tersimpan di Database)
 
                 </h5>
 
-                <span class="badge badge-mint">
+                <a href="<?= base_url('modules/jadwal/informasi.php'); ?>" class="badge badge-mint text-decoration-none">
 
                     <?= count($solver_result['solution']) ?>
-                    Kelas Terjadwal
+                    Kelas Terjadwal &rarr; Lihat Informasi Jadwal
 
-                </span>
+                </a>
 
             </div>
 
@@ -769,7 +848,7 @@ require_once BASEPATH . '/includes/navbar.php';
                                 <td>
 
                                     <span class="badge bg-mint-soft text-dark">
-                                        <?= htmlspecialchars($s['nama_paket']) ?>
+                                        <?= htmlspecialchars($s['nama_paket'] ?? '-', ENT_QUOTES, 'UTF-8') ?>
                                     </span>
 
                                 </td>
@@ -1009,7 +1088,13 @@ require_once BASEPATH . '/includes/navbar.php';
 
             </p>
 
-            <form method="POST" action="">
+            <?php if ($can_manage_jadwal): ?>
+            <form method="POST"
+                  action=""
+                  data-confirm="Jalankan algoritma CSP Backtracking untuk menyusun jadwal seluruh kelas aktif?"
+                  data-confirm-title="Konfirmasi Penjadwalan Otomatis"
+                  data-confirm-ok="Ya, Jalankan CSP"
+                  data-confirm-icon="question">
 
                 <button
                     type="submit"
@@ -1024,10 +1109,107 @@ require_once BASEPATH . '/includes/navbar.php';
                 </button>
 
             </form>
+            <?php else: ?>
+            <span class="badge bg-light text-dark border px-3 py-2">
+                Mode Pemantauan (Hanya Lihat)
+            </span>
+            <?php endif; ?>
 
         </div>
 
     </div>
+
+    <?php if (!empty($saved_csp_rows)): ?>
+    <div class="card mt-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h5 class="card-title mb-0 fw-bold">
+                <i class="bi bi-cloud-check me-2 text-mint"></i>
+                Hasil Penjadwalan Otomatis Tersimpan di Database
+            </h5>
+            <span class="badge badge-mint"><?= count($saved_csp_rows) ?> Jadwal Aktif CSP</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>No</th>
+                        <th>Kelas</th>
+                        <th>Paket Belajar</th>
+                        <th>Tutor</th>
+                        <th>Ruangan</th>
+                        <th>Hari</th>
+                        <th>Jam Belajar</th>
+                        <th>Kapasitas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($saved_csp_rows as $idx => $sr): ?>
+                        <tr>
+                            <td><?= $idx + 1 ?></td>
+                            <td>
+                                <strong><?= htmlspecialchars($sr['nama_kelas']) ?></strong>
+                                <small class="d-block text-muted"><?= htmlspecialchars($sr['kode_kelas'] ?? '') ?></small>
+                            </td>
+                            <td>
+                                <span class="badge bg-mint-soft text-dark">
+                                    <?= htmlspecialchars($sr['nama_paket'] ?? '-') ?>
+                                    <?= !empty($sr['jenjang']) ? '(' . htmlspecialchars($sr['jenjang']) . ')' : '' ?>
+                                </span>
+                            </td>
+                            <td><?= htmlspecialchars($sr['nama_tutor']) ?></td>
+                            <td><?= htmlspecialchars($sr['nama_ruangan']) ?></td>
+                            <td><span class="badge bg-mint text-dark"><?= htmlspecialchars($sr['hari']) ?></span></td>
+                            <td class="fw-semibold text-dark"><?= substr((string)$sr['jam_mulai'], 0, 5) ?> - <?= substr((string)$sr['jam_selesai'], 0, 5) ?> WITA</td>
+                            <td><?= (int)$sr['total_siswa'] ?> / <?= (int)$sr['kapasitas_ruangan'] ?> Kursi</td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if (!empty($saved_csp_rows)): ?>
+        <div class="card mt-4">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold">
+                    <i class="bi bi-database-check me-2 text-mint"></i>
+                    Jadwal CSP Backtracking Aktif di Database (<?= count($saved_csp_rows); ?> Jadwal)
+                </h5>
+                <a href="<?= base_url('modules/jadwal/informasi.php'); ?>" class="btn btn-sm btn-outline-success">
+                    Kelola Informasi Jadwal
+                </a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Kode Jadwal</th>
+                            <th>Kelas</th>
+                            <th>Paket Belajar</th>
+                            <th>Tutor</th>
+                            <th>Ruangan</th>
+                            <th>Hari &amp; Jam</th>
+                            <th>Siswa</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($saved_csp_rows as $sr): ?>
+                            <tr>
+                                <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($sr['kode_jadwal'] ?? ('JDW' . str_pad((string)$sr['id_jadwal'], 3, '0', STR_PAD_LEFT)), ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                <td><strong><?= htmlspecialchars($sr['nama_kelas'], ENT_QUOTES, 'UTF-8'); ?></strong> <small class="text-muted">(<?= htmlspecialchars($sr['kode_kelas'], ENT_QUOTES, 'UTF-8'); ?>)</small></td>
+                                <td><?= htmlspecialchars(($sr['nama_paket'] ?? '-') . ' (' . ($sr['jenjang'] ?? '-') . ')', ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?= htmlspecialchars($sr['nama_tutor'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?= htmlspecialchars($sr['nama_ruangan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?= htmlspecialchars($sr['hari'], ENT_QUOTES, 'UTF-8'); ?>, <?= substr((string)$sr['jam_mulai'], 0, 5); ?>-<?= substr((string)$sr['jam_selesai'], 0, 5); ?> WITA</td>
+                                <td><span class="badge badge-mint"><?= (int)$sr['total_siswa']; ?> / <?= (int)$sr['kapasitas_ruangan']; ?></span></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
 
 <?php endif; ?>
 

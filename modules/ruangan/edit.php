@@ -12,13 +12,14 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('ruangan', 'manage');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . base_url('modules/ruangan/index.php'));
     exit;
 }
 
+// VALIDASI CSRF
 if (
     !isset($_POST['csrf_token'], $_SESSION['csrf_token']) ||
     !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
@@ -28,6 +29,7 @@ if (
     exit;
 }
 
+// AMBIL DATA FORM
 $id = filter_var($_POST['id_ruangan'] ?? null, FILTER_VALIDATE_INT);
 $nama_ruangan = trim($_POST['nama_ruangan'] ?? '');
 $kapasitas = filter_var($_POST['kapasitas'] ?? null, FILTER_VALIDATE_INT);
@@ -35,6 +37,7 @@ $lokasi = trim($_POST['lokasi'] ?? '');
 $fasilitas = trim($_POST['fasilitas'] ?? '');
 $status = $_POST['status_ruangan'] ?? '';
 
+// VALIDASI INPUT
 if (
     !$id ||
     $nama_ruangan === '' ||
@@ -49,6 +52,7 @@ if (
     exit;
 }
 
+// BATAS KARAKTER
 if (mb_strlen($nama_ruangan) > 100 || mb_strlen($lokasi) > 150) {
     set_flash('danger', 'Nama ruangan maksimal 100 karakter dan lokasi maksimal 150 karakter.');
     header('Location: ' . base_url('modules/ruangan/index.php'));
@@ -56,11 +60,14 @@ if (mb_strlen($nama_ruangan) > 100 || mb_strlen($lokasi) > 150) {
 }
 
 try {
+
+    // PERIKSA DATA RUANGAN
     $cek = $pdo->prepare("
         SELECT id_ruangan
         FROM ruangan
         WHERE id_ruangan = ?
     ");
+
     $cek->execute([$id]);
 
     if (!$cek->fetch()) {
@@ -69,6 +76,7 @@ try {
         exit;
     }
 
+    // UPDATE DATA
     $stmt = $pdo->prepare("
         UPDATE ruangan
         SET
@@ -92,6 +100,7 @@ try {
     set_flash('success', 'Data ruangan berhasil diperbarui.');
 
 } catch (PDOException $e) {
+
     set_flash('danger', 'Data ruangan gagal diperbarui. Periksa kembali data Anda.');
 }
 

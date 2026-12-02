@@ -12,7 +12,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('tutor', 'manage');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . base_url('modules/tutor/index.php'));
@@ -122,7 +122,17 @@ try {
         ':id' => $id
     ]);
 
-    set_flash('success', 'Data tutor berhasil diperbarui.');
+    $pesan = 'Data tutor berhasil diperbarui.';
+    if ($status !== 'Aktif') {
+        $cekRelasi = $pdo->prepare("SELECT COUNT(*) FROM kelas WHERE id_tutor = ? AND status_kelas = 'Aktif'");
+        $cekRelasi->execute([$id]);
+        $jmlKelasAktif = (int)$cekRelasi->fetchColumn();
+        if ($jmlKelasAktif > 0) {
+            $pesan .= ' Perhatian: Tutor ini masih terhubung pada ' . $jmlKelasAktif . ' kelas aktif; harap perbarui pengajar kelas atau jadwal terkait.';
+        }
+    }
+
+    set_flash('success', $pesan);
 
 } catch (PDOException $e) {
     set_flash('danger', 'Data tutor gagal diperbarui. Periksa kembali data Anda.');

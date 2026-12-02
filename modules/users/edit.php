@@ -13,12 +13,7 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-require_login();
-
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('users', 'manage');
 
 $current_user = current_user();
 
@@ -35,7 +30,7 @@ if (!$id) {
 
 // Ambil data pengguna
 $stmt = $pdo->prepare("
-    SELECT id, username, nama_lengkap, email, role, id_siswa
+    SELECT id, username, nama_lengkap, email, role, id_siswa, status
     FROM users
     WHERE id = :id
     LIMIT 1
@@ -61,13 +56,13 @@ if (empty($_SESSION['csrf_edit_user'])) {
 $stmtSiswa = $pdo->prepare("
     SELECT
         s.id_siswa,
-        s.nis,
-        s.nama_siswa,
-        s.email
+        s.nama_lengkap,
+        s.kelas,
+        s.no_hp
     FROM siswa s
     LEFT JOIN users u ON u.id_siswa = s.id_siswa
     WHERE u.id IS NULL OR u.id = :user_id
-    ORDER BY s.nama_siswa ASC
+    ORDER BY s.nama_lengkap ASC
 ");
 $stmtSiswa->execute([':user_id' => $id]);
 $daftarSiswa = $stmtSiswa->fetchAll();
@@ -85,6 +80,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nama = trim($_POST['nama_lengkap'] ?? '');
         $email = trim($_POST['email'] ?? '');
         $password = $_POST['password'] ?? '';
+        $status = $isSuperAdmin ? 'Aktif' : ($_POST['status'] ?? ($user['status'] ?? 'Aktif'));
+        if (!in_array($status, ['Aktif', 'Non-Aktif'], true)) {
+            $status = 'Aktif';
+        }
 
         // Role Super Admin tidak boleh diubah.
         $role = $isSuperAdmin
@@ -93,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $id_siswa = null;
 
-        if (!in_array($role, ['superadmin', 'admin', 'siswa'], true)) {
+        if (!in_array($role, ['superadmin', 'admin', 'siswa_orang_tua'], true)) {
             $error = 'Role pengguna tidak valid.';
         } elseif ($username === '' || strlen($username) > 50) {
             $error = 'Username wajib diisi dan maksimal 50 karakter.';
@@ -106,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Jika role siswa, ambil data siswa yang dipilih.
-        if ($error === '' && $role === 'siswa') {
+        if ($error === '' && $role === 'siswa_orang_tua') {
 
             $id_siswa = (int)($_POST['id_siswa'] ?? 0);
 
@@ -115,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
 
                 $stmt = $pdo->prepare("
-                    SELECT s.id_siswa, s.nama_siswa, s.email
+                    SELECT s.id_siswa, s.nama_lengkap
                     FROM siswa s
                     LEFT JOIN users u ON u.id_siswa = s.id_siswa
                     WHERE s.id_siswa = :id_siswa
@@ -133,8 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$dataSiswa) {
                     $error = 'Data siswa tidak tersedia atau sudah memiliki akun lain.';
                 } else {
-                    $nama = $dataSiswa['nama_siswa'];
-                    $email = trim($dataSiswa['email'] ?? '');
+                    $nama = $dataSiswa['nama_lengkap'];
                 }
             }
         }
@@ -202,6 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             email = :email,
                             role = :role,
                             id_siswa = :id_siswa,
+                            status = :status,
                             password = :password
                         WHERE id = :id
                     ";
@@ -214,7 +213,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             nama_lengkap = :nama,
                             email = :email,
                             role = :role,
-                            id_siswa = :id_siswa
+                            id_siswa = :id_siswa,
+                            status = :status
                         WHERE id = :id
                     ";
                 }
@@ -227,6 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':email' => $email !== '' ? $email : null,
                     ':role' => $role,
                     ':id_siswa' => $id_siswa,
+                    ':status' => $status,
                     ':id' => $id
                 ];
 
@@ -325,8 +326,8 @@ require_once $root . '/includes/navbar.php';
                             Admin
                         </option>
 
-                        <option value="siswa"
-                            <?= $user['role'] === 'siswa' ? 'selected' : ''; ?>>
+                        <option value="siswa_orang_tua"
+                            <?= $user['role'] === 'siswa_orang_tua' ? 'selected' : ''; ?>>
                             Siswa/Orang Tua
                         </option>
                     </select>
@@ -334,8 +335,19 @@ require_once $root . '/includes/navbar.php';
                 <?php endif; ?>
             </div>
 
+            <?php if (!$isSuperAdmin): ?>
+            <div class="form-group">
+                <label for="status">Status Akun <span>*</span></label>
+                <select name="status" id="status" class="form-control" required>
+                    <option value="Aktif" <?= ($user['status'] ?? 'Aktif') === 'Aktif' ? 'selected' : ''; ?>>Aktif</option>
+                    <option value="Non-Aktif" <?= ($user['status'] ?? 'Aktif') === 'Non-Aktif' ? 'selected' : ''; ?>>Non-Aktif</option>
+                </select>
+                <small>Akun yang berstatus Non-Aktif tidak dapat login ke sistem.</small>
+            </div>
+            <?php endif; ?>
+
             <div class="form-group" id="student-group"
-                 style="<?= $user['role'] === 'siswa' ? '' : 'display:none;'; ?>">
+                 style="<?= $user['role'] === 'siswa_orang_tua' ? '' : 'display:none;'; ?>">
 
                 <label for="id_siswa">Data Siswa <span>*</span></label>
 
@@ -346,12 +358,11 @@ require_once $root . '/includes/navbar.php';
                     <?php foreach ($daftarSiswa as $siswa): ?>
                         <option
                             value="<?= (int)$siswa['id_siswa']; ?>"
-                            data-nama="<?= htmlspecialchars($siswa['nama_siswa'], ENT_QUOTES); ?>"
-                            data-email="<?= htmlspecialchars($siswa['email'] ?? '', ENT_QUOTES); ?>"
+                            data-nama="<?= htmlspecialchars($siswa['nama_lengkap'], ENT_QUOTES); ?>"
                             <?= ((int)$user['id_siswa'] === (int)$siswa['id_siswa']) ? 'selected' : ''; ?>>
 
-                            <?= htmlspecialchars($siswa['nama_siswa']); ?>
-                            (NIS: <?= htmlspecialchars($siswa['nis']); ?>)
+                            <?= htmlspecialchars($siswa['nama_lengkap']); ?>
+                            (Kelas: <?= htmlspecialchars($siswa['kelas'] ?? '-'); ?>)
 
                         </option>
                     <?php endforeach; ?>
@@ -371,7 +382,7 @@ require_once $root . '/includes/navbar.php';
                        maxlength="100"
                        value="<?= htmlspecialchars($user['nama_lengkap']); ?>"
                        required
-                       <?= $user['role'] === 'siswa' ? 'readonly' : ''; ?>>
+                       <?= $user['role'] === 'siswa_orang_tua' ? 'readonly' : ''; ?>>
             </div>
 
             <div class="form-group">
@@ -393,8 +404,7 @@ require_once $root . '/includes/navbar.php';
                        name="email"
                        id="email"
                        class="form-control"
-                       value="<?= htmlspecialchars($user['email'] ?? ''); ?>"
-                       <?= $user['role'] === 'siswa' ? 'readonly' : ''; ?>>
+                       value="<?= htmlspecialchars($user['email'] ?? ''); ?>">
             </div>
 
             <div class="form-group">
@@ -638,21 +648,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (studentSelect.value !== '') {
             nama.value = option.dataset.nama || '';
-            email.value = option.dataset.email || '';
         } else {
             nama.value = '';
-            email.value = '';
         }
     }
 
     function updateRole() {
-        const isStudent = role.value === 'siswa';
+        const isStudent = role.value === 'siswa_orang_tua';
 
         studentGroup.style.display = isStudent ? 'block' : 'none';
         studentSelect.required = isStudent;
 
         nama.readOnly = isStudent;
-        email.readOnly = isStudent;
 
         if (isStudent) {
             updateStudent();

@@ -72,16 +72,10 @@ $current_user = current_user();
         href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css"
     >
 
-    <!-- CUSTOM CSS LANDING PAGE -->
-    <link
-        rel="stylesheet"
-        href="<?= base_url('assets/css/style.css') ?>"
-    >
-
     <!-- CUSTOM CSS ADMIN PANEL -->
     <link
         rel="stylesheet"
-        href="<?= base_url('assets/css/admin.css') ?>?v=1.0"
+        href="<?= base_url('assets/css/admin.css') ?>?v=1.2"
     >
 
 </head>

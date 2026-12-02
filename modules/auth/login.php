@@ -28,104 +28,80 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     } else {
 
-        $query = "SELECT * FROM users WHERE username = ? LIMIT 1";
-        $stmt = mysqli_prepare($conn, $query);
+        // Gunakan koneksi PDO dari koneksi.php (atau buat koneksi PDO langsung)
+        try {
+            $dsn = "mysql:host=127.0.0.1;port=3306;dbname=smart_education;charset=utf8mb4";
+            $options = [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES   => false,
+            ];
+            $pdo_login = new PDO($dsn, 'root', '', $options);
 
-        if ($stmt) {
-
-            mysqli_stmt_bind_param($stmt, "s", $username);
-            mysqli_stmt_execute($stmt);
-
-            $result = mysqli_stmt_get_result($stmt);
-            $user = mysqli_fetch_assoc($result);
+            // Ambil user termasuk status akun
+            $stmt = $pdo_login->prepare(
+                "SELECT * FROM users WHERE username = :username LIMIT 1"
+            );
+            $stmt->execute([':username' => $username]);
+            $user = $stmt->fetch();
 
             if ($user && password_verify($password, $user["password"])) {
 
-                session_regenerate_id(true);
+                // Periksa status akun (Masalah #15 — cegah akun Non-Aktif login)
+                if (($user["status"] ?? 'Aktif') !== 'Aktif') {
+                    $error = "Akun Anda telah dinonaktifkan. Hubungi administrator.";
+                } else {
 
-                // =====================================
-                // SIMPAN DATA SESSION
-                // =====================================
+                    session_regenerate_id(true);
 
-                $_SESSION["login"] = true;
-                $_SESSION["user_id"] = $user["id"];
-                $_SESSION["username"] = $user["username"];
-                $_SESSION["nama_lengkap"] = $user["nama_lengkap"];
-                $_SESSION["email"] = $user["email"] ?? "";
-                $_SESSION["role"] = $user["role"];
-                $_SESSION["id_siswa"] = $user["id_siswa"] ?? null;
-                $_SESSION["foto"] = $user["foto"] ?? "default.png";
+                    // SIMPAN DATA SESSION
+                    $_SESSION["login"]        = true;
+                    $_SESSION["user_id"]      = $user["id"];
+                    $_SESSION["username"]     = $user["username"];
+                    $_SESSION["nama_lengkap"] = $user["nama_lengkap"];
+                    $_SESSION["email"]        = $user["email"] ?? "";
+                    $_SESSION["role"]         = $user["role"];
+                    $_SESSION["id_siswa"]     = $user["id_siswa"] ?? null;
+                    $_SESSION["foto"]         = $user["foto"] ?? "default.png";
 
-                $role = strtolower(trim($user["role"]));
+                    $role = strtolower(trim($user["role"]));
 
-                mysqli_stmt_close($stmt);
-
-                // =====================================
-                // REDIRECT BERDASARKAN ROLE
-                // =====================================
-
-                // SUPER ADMIN
-                if ($role === "superadmin") {
-
-                    header("Location: ../../dashboard_superadmin.php");
-                    exit;
-
-                }
-
-                // ADMIN
-                elseif ($role === "admin") {
-
-                    header("Location: ../../dashboard.php");
-                    exit;
-
-                }
-
-                // SISWA / ORANG TUA
-                elseif (
-                    $role === "siswa" ||
-                    $role === "siswa_orang_tua"
-                ) {
-
-                    // Pastikan akun memiliki ID siswa
-                    if (empty($_SESSION["id_siswa"])) {
-
-                        session_unset();
-                        session_destroy();
-
-                        session_start();
-                        $error = "Akun siswa belum terhubung dengan data siswa.";
-
-                    } else {
-
-                        header("Location: ../../portal_siswa/dashboard_siswa.php");
+                    // REDIRECT BERDASARKAN ROLE
+                    if ($role === "superadmin") {
+                        header("Location: ../../dashboard_superadmin.php");
                         exit;
 
+                    } elseif ($role === "admin") {
+                        header("Location: ../../dashboard.php");
+                        exit;
+
+                    } elseif ($role === "siswa" || $role === "siswa_orang_tua") {
+
+                        if (empty($_SESSION["id_siswa"])) {
+                            session_unset();
+                            session_destroy();
+                            session_start();
+                            $error = "Akun siswa belum terhubung dengan data siswa.";
+                        } else {
+                            header("Location: ../../portal_siswa/dashboard_siswa.php");
+                            exit;
+                        }
+
+                    } else {
+                        session_unset();
+                        session_destroy();
+                        session_start();
+                        $error = "Role pengguna tidak dikenali.";
                     }
-
-                }
-
-                // ROLE TIDAK DIKENALI
-                else {
-
-                    session_unset();
-                    session_destroy();
-
-                    session_start();
-                    $error = "Role pengguna tidak dikenali.";
-
                 }
 
             } else {
-
                 $error = "Username atau password salah.";
-                mysqli_stmt_close($stmt);
-
             }
 
-        } else {
-
-            $error = "Terjadi kesalahan pada sistem.";
-
+        } catch (PDOException $e) {
+            $error = "Terjadi kesalahan pada sistem. Silakan coba kembali.";
+            error_log("Login error: " . $e->getMessage());
         }
     }
 }
@@ -158,9 +134,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     <style>
 
-        /* =====================================
-           RESET DAN KONFIGURASI
-        ===================================== */
+        /* RESET DAN KONFIGURASI */
 
         * {
             margin: 0;
@@ -184,7 +158,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             align-items: center;
             justify-content: center;
 
-            padding: 35px 20px;
+            padding: 24px 20px;
 
             background:
                 linear-gradient(
@@ -195,123 +169,113 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 center center / cover no-repeat fixed;
         }
 
-        /* =====================================
-           PEMBUNGKUS UTAMA
-        ===================================== */
+        /* PEMBUNGKUS UTAMA */
 
         .login-container {
             width: 100%;
-            max-width: 880px;
+            max-width: 760px;
 
             display: flex;
             flex-direction: column;
             align-items: center;
         }
 
-        /* =====================================
-           BAGIAN SAMBUTAN
-        ===================================== */
+        /* BAGIAN SAMBUTAN */
 
         .welcome-section {
             width: 100%;
             text-align: center;
             color: #FFFFFF;
 
-            margin-bottom: 25px;
+            margin-bottom: 16px;
 
             animation: fadeDown .7s ease;
             text-shadow: 0 2px 8px rgba(0, 0, 0, .3);
         }
 
         .welcome-eyebrow {
-            font-size: 15px;
+            font-size: 12px;
             font-weight: 700;
-            letter-spacing: 4px;
-            margin-bottom: 12px;
+            letter-spacing: 3px;
+            margin-bottom: 8px;
         }
 
         .welcome-section h1 {
-            font-size: clamp(32px, 5vw, 54px);
+            font-size: 40px;
             line-height: 1.2;
             font-weight: 800;
-            margin-bottom: 15px;
+            margin-bottom: 10px;
         }
 
         .welcome-section p {
-            max-width: 650px;
+            max-width: 570px;
             margin: 0 auto;
 
-            font-size: 16px;
-            line-height: 1.8;
+            font-size: 14px;
+            line-height: 1.6;
             font-weight: 400;
         }
 
-        /* =====================================
-           KARTU LOGIN
-        ===================================== */
+        /* KARTU LOGIN */
 
         .form-section {
             width: 100%;
-            max-width: 880px;
+            max-width: 760px;
 
-            padding: 35px 68px 38px;
+            padding: 25px 48px 27px;
 
             background: rgba(255, 255, 255, .98);
-            border-radius: 24px;
+            border-radius: 20px;
 
             box-shadow: 0 18px 55px rgba(0, 0, 0, .18);
 
             animation: fadeUp .7s ease;
         }
 
-        /* =====================================
-           LOGO DAN NAMA BIMBEL
-        ===================================== */
+        /* LOGO DAN NAMA BIMBEL */
 
         .logo-form {
             display: flex;
             justify-content: center;
             align-items: center;
-            gap: 15px;
+            gap: 12px;
 
-            margin-bottom: 30px;
+            margin-bottom: 22px;
         }
 
         .logo-form img {
-            width: 62px;
-            height: 62px;
+            width: 54px;
+            height: 54px;
             object-fit: contain;
         }
 
         .logo-form h2 {
             color: var(--dark);
-            font-size: 23px;
+            font-size: 20px;
             font-weight: 800;
             margin-bottom: 3px;
         }
 
         .logo-form p {
             color: var(--muted);
-            font-size: 12px;
+            font-size: 11px;
         }
 
-        /* =====================================
-           FORM INPUT
-        ===================================== */
+        /* FORM INPUT */
 
         .form-group {
-            margin-bottom: 17px;
+            margin-bottom: 12px;
         }
 
         .input-wrapper {
             width: 100%;
-            height: 61px;
+            height: 52px;
 
             display: flex;
             align-items: center;
-            gap: 14px;
+            gap: 12px;
 
-            padding: 0 18px;
+            padding: 0 15px;
 
             border: 1px solid #D6E4E0;
             border-radius: 12px;
@@ -327,7 +291,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         .input-icon {
             color: #82958F;
-            font-size: 17px;
+            font-size: 16px;
         }
 
         .input-wrapper input {
@@ -341,7 +305,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             color: #172B2A;
             font-family: inherit;
-            font-size: 14px;
+            font-size: 13px;
         }
 
         .input-wrapper input::placeholder {
@@ -360,9 +324,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             cursor: pointer;
         }
 
-        /* =====================================
-           INGAT SAYA DAN LUPA PASSWORD
-        ===================================== */
+        /* INGAT SAYA DAN LUPA PASSWORD */
 
         .form-options {
             display: flex;
@@ -370,7 +332,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             justify-content: space-between;
             gap: 12px;
 
-            margin: 20px 0 24px;
+            margin: 14px 0 18px;
         }
 
         .remember {
@@ -379,7 +341,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             gap: 8px;
 
             color: var(--muted);
-            font-size: 12px;
+            font-size: 11px;
             cursor: pointer;
         }
 
@@ -392,7 +354,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         .form-options a {
             color: #536D65;
-            font-size: 12px;
+            font-size: 11px;
             text-decoration: none;
         }
 
@@ -400,13 +362,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             color: var(--accent);
         }
 
-        /* =====================================
-           TOMBOL LOGIN
-        ===================================== */
+        /* TOMBOL LOGIN */
 
         .login-button {
             width: 100%;
-            height: 60px;
+            height: 50px;
 
             border: none;
             border-radius: 11px;
@@ -415,7 +375,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             color: #245E4E;
 
             font-family: inherit;
-            font-size: 15px;
+            font-size: 14px;
             font-weight: 700;
 
             cursor: pointer;
@@ -429,13 +389,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             box-shadow: 0 7px 18px rgba(40, 126, 114, .13);
         }
 
-        /* =====================================
-           PESAN ERROR
-        ===================================== */
+        /* PESAN ERROR */
 
         .error {
-            padding: 12px 15px;
-            margin-bottom: 18px;
+            padding: 10px 13px;
+            margin-bottom: 13px;
 
             border-radius: 9px;
 
@@ -446,17 +404,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             font-size: 12px;
         }
 
-        /* =====================================
-           DAFTAR AKUN
-        ===================================== */
+        /* DAFTAR AKUN */
 
         .register-text {
-            margin-top: 26px;
+            margin-top: 18px;
 
             text-align: center;
 
             color: #82918B;
-            font-size: 12px;
+            font-size: 11px;
         }
 
         .register-text a {
@@ -469,9 +425,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             text-decoration: underline;
         }
 
-        /* =====================================
-           ANIMASI
-        ===================================== */
+        /* ANIMASI */
 
         @keyframes fadeDown {
 
@@ -501,14 +455,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         }
 
-        /* =====================================
-           RESPONSIVE TABLET
-        ===================================== */
+        /* RESPONSIVE TABLET */
 
         @media (max-width: 768px) {
 
             body {
-                padding: 25px 15px;
+                padding: 24px 16px;
                 background-attachment: scroll;
             }
 
@@ -517,7 +469,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             .welcome-section {
-                margin-bottom: 22px;
+                margin-bottom: 16px;
             }
 
             .welcome-eyebrow {
@@ -534,7 +486,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             .form-section {
-                padding: 30px 35px;
+                max-width: 560px;
+                padding: 25px 30px;
                 border-radius: 20px;
             }
 
@@ -544,9 +497,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         }
 
-        /* =====================================
-           RESPONSIVE HP
-        ===================================== */
+        /* RESPONSIVE HP */
 
         @media (max-width: 480px) {
 
@@ -563,12 +514,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             .form-section {
-                padding: 27px 20px 30px;
+                padding: 22px 18px;
             }
 
             .logo-form {
                 gap: 10px;
-                margin-bottom: 25px;
+                margin-bottom: 22px;
             }
 
             .logo-form img {
@@ -585,11 +536,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             .input-wrapper {
-                height: 54px;
+                height: 48px;
             }
 
             .login-button {
-                height: 54px;
+                height: 47px;
             }
 
             .form-options {
@@ -606,9 +557,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 <div class="login-container">
 
-    <!-- =====================================
-         SAMBUTAN DI BAGIAN ATAS
-    ====================================== -->
+    <!-- SAMBUTAN DI BAGIAN ATAS -->
 
     <section class="welcome-section">
 
@@ -625,9 +574,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     </section>
 
-    <!-- =====================================
-         KARTU FORM LOGIN
-    ====================================== -->
+    <!-- KARTU FORM LOGIN -->
 
     <section class="form-section">
 
@@ -752,9 +699,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 </div>
 
-<!-- =====================================
-     JAVASCRIPT LIHAT PASSWORD
-====================================== -->
+<!-- JAVASCRIPT LIHAT PASSWORD -->
 
 <script>
 

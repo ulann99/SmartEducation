@@ -13,13 +13,7 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-require_login();
-
-// Hanya Super Admin yang boleh mengakses
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('users', 'manage');
 
 $current_user = current_user();
 
@@ -35,13 +29,13 @@ if (empty($_SESSION['csrf_users'])) {
 $stmtSiswa = $pdo->query("
     SELECT
         s.id_siswa,
-        s.nis,
-        s.nama_siswa,
-        s.email
+        s.nama_lengkap,
+        s.kelas,
+        s.no_hp
     FROM siswa s
     LEFT JOIN users u ON u.id_siswa = s.id_siswa
     WHERE u.id IS NULL
-    ORDER BY s.nama_siswa ASC
+    ORDER BY s.nama_lengkap ASC
 ");
 
 $daftarSiswa = $stmtSiswa->fetchAll();
@@ -62,8 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = trim($_POST['email'] ?? '');
         $id_siswa = null;
 
-        // Validasi role
-        if (!in_array($role, ['admin', 'siswa'], true)) {
+        // Validasi role (sesuai ENUM di database: admin, siswa_orang_tua)
+        if (!in_array($role, ['admin', 'siswa_orang_tua'], true)) {
             $error = 'Role pengguna tidak valid.';
         }
 
@@ -80,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         else {
 
             // Jika membuat akun siswa
-            if ($role === 'siswa') {
+            if ($role === 'siswa_orang_tua') {
 
                 $id_siswa = (int)($_POST['id_siswa'] ?? 0);
 
@@ -90,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     // Pastikan siswa belum memiliki akun
                     $stmt = $pdo->prepare("
-                        SELECT s.id_siswa, s.nama_siswa, s.email
+                        SELECT s.id_siswa, s.nama_lengkap
                         FROM siswa s
                         LEFT JOIN users u ON u.id_siswa = s.id_siswa
                         WHERE s.id_siswa = :id_siswa
@@ -104,8 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$dataSiswa) {
                         $error = 'Data siswa tidak ditemukan atau sudah memiliki akun.';
                     } else {
-                        $nama = $dataSiswa['nama_siswa'];
-                        $email = trim($dataSiswa['email'] ?? '');
+                        $nama = $dataSiswa['nama_lengkap'];
                     }
                 }
             }
@@ -167,9 +160,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $password,
                         PASSWORD_BCRYPT
                     );
+                    $kode_user = generate_entity_code($pdo, 'users');
 
                     $stmt = $pdo->prepare("
                         INSERT INTO users (
+                            kode_user,
                             username,
                             password,
                             nama_lengkap,
@@ -177,6 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             role,
                             id_siswa
                         ) VALUES (
+                            :kode_user,
                             :username,
                             :password,
                             :nama,
@@ -187,6 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ");
 
                     $stmt->execute([
+                        ':kode_user' => $kode_user,
                         ':username' => $username,
                         ':password' => $passwordHash,
                         ':nama' => $nama,
@@ -280,8 +277,8 @@ require_once $root . '/includes/navbar.php';
                         Admin
                     </option>
 
-                    <option value="siswa"
-                        <?= (($_POST['role'] ?? '') === 'siswa') ? 'selected' : ''; ?>>
+                    <option value="siswa_orang_tua"
+                        <?= (($_POST['role'] ?? '') === 'siswa_orang_tua') ? 'selected' : ''; ?>>
                         Siswa/Orang Tua
                     </option>
 
@@ -305,12 +302,11 @@ require_once $root . '/includes/navbar.php';
 
                         <option
                             value="<?= (int)$siswa['id_siswa']; ?>"
-                            data-nama="<?= htmlspecialchars($siswa['nama_siswa'], ENT_QUOTES); ?>"
-                            data-email="<?= htmlspecialchars($siswa['email'] ?? '', ENT_QUOTES); ?>"
+                            data-nama="<?= htmlspecialchars($siswa['nama_lengkap'], ENT_QUOTES); ?>"
                             <?= (($_POST['id_siswa'] ?? '') == $siswa['id_siswa']) ? 'selected' : ''; ?>>
 
-                            <?= htmlspecialchars($siswa['nama_siswa']); ?>
-                            (NIS: <?= htmlspecialchars($siswa['nis']); ?>)
+                            <?= htmlspecialchars($siswa['nama_lengkap']); ?>
+                            (Kelas: <?= htmlspecialchars($siswa['kelas'] ?? '-'); ?>)
 
                         </option>
 
@@ -613,20 +609,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function updateRole() {
 
-        const isStudent = role.value === 'siswa';
+        const isStudent = role.value === 'siswa_orang_tua';
 
         studentGroup.style.display = isStudent ? 'block' : 'none';
 
         studentSelect.required = isStudent;
 
         nama.readOnly = isStudent;
-        email.readOnly = isStudent;
 
         if (isStudent) {
             updateStudent();
         } else {
             nama.value = '';
-            email.value = '';
         }
     }
 
@@ -636,10 +630,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (studentSelect.value !== '') {
             nama.value = option.dataset.nama || '';
-            email.value = option.dataset.email || '';
         } else {
             nama.value = '';
-            email.value = '';
         }
     }
 

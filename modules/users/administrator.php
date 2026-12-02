@@ -13,13 +13,7 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/helper.php';
 
-require_login();
-
-// Hanya Super Admin yang boleh mengakses
-if (($_SESSION['role'] ?? '') !== 'superadmin') {
-    header('Location: ' . base_url('dashboard.php'));
-    exit;
-}
+require_permission('administrator', 'manage');
 
 $current_user = current_user();
 
@@ -28,20 +22,20 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Pencarian
+// Pencarian & Pagination
 $keyword = trim($_GET['search'] ?? '');
+$page_num = max(1, (int)($_GET['page'] ?? 1));
+$per_page = 10;
 
-$sql = "SELECT id, username, nama_lengkap, email, role, created_at
-        FROM users
-        WHERE role = 'admin'";
-
+$where = " WHERE role = 'admin'";
 $params = [];
 
 if ($keyword !== '') {
-    $sql .= " AND (
+    $where .= " AND (
         username LIKE :username
         OR nama_lengkap LIKE :nama
         OR email LIKE :email
+        OR kode_user LIKE :kode_user
     )";
 
     $search = '%' . $keyword . '%';
@@ -49,11 +43,21 @@ if ($keyword !== '') {
     $params = [
         ':username' => $search,
         ':nama' => $search,
-        ':email' => $search
+        ':email' => $search,
+        ':kode_user' => $search,
     ];
 }
 
-$sql .= " ORDER BY id DESC";
+$stmtCntAdmin = $pdo->prepare("SELECT COUNT(*) FROM users {$where}");
+$stmtCntAdmin->execute($params);
+$totalFilteredAdmin = (int)$stmtCntAdmin->fetchColumn();
+$pgMeta = paginate_params($totalFilteredAdmin, $per_page, $page_num);
+
+$sql = "SELECT id, kode_user, username, nama_lengkap, email, role, status, created_at
+        FROM users
+        {$where}
+        ORDER BY id DESC
+        LIMIT " . (int)$pgMeta['per_page'] . " OFFSET " . (int)$pgMeta['offset'];
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -75,8 +79,8 @@ require_once $root . '/includes/navbar.php';
 
     <div class="admin-heading">
         <div>
-            <h3>Manajemen Administrator</h3>
-            <p>Kelola akun administrator sistem Smart Education Parepare.</p>
+            <h3></h3>
+            <p></p>
         </div>
 
         <a href="<?= base_url('modules/users/tambah.php'); ?>"
@@ -132,7 +136,7 @@ require_once $root . '/includes/navbar.php';
         </form>
 
         <div class="table-info">
-            Menampilkan <strong><?= count($administrators); ?></strong>
+            Menampilkan <strong><?= count($administrators); ?></strong> dari <strong><?= number_format($totalFilteredAdmin, 0, ',', '.'); ?></strong>
             akun administrator.
         </div>
 
@@ -143,10 +147,12 @@ require_once $root . '/includes/navbar.php';
                 <thead>
                     <tr>
                         <th>No.</th>
+                        <th>ID Pengguna</th>
                         <th>Administrator</th>
                         <th>Username</th>
                         <th>Email</th>
                         <th>Role</th>
+                        <th>Status</th>
                         <th>Tanggal Dibuat</th>
                         <th>Aksi</th>
                     </tr>
@@ -156,12 +162,14 @@ require_once $root . '/includes/navbar.php';
 
                 <?php if (!empty($administrators)): ?>
 
-                    <?php $no = 1; ?>
+                    <?php $no = $pgMeta['start_item']; ?>
 
                     <?php foreach ($administrators as $admin): ?>
 
                         <tr>
                             <td><?= $no++; ?></td>
+
+                            <td><span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($admin['kode_user'] ?? ('U' . str_pad((string)$admin['id'], 3, '0', STR_PAD_LEFT))); ?></span></td>
 
                             <td>
                                 <div class="admin-name">
@@ -186,6 +194,13 @@ require_once $root . '/includes/navbar.php';
                             </td>
 
                             <td>
+                                <?php $is_active = ($admin['status'] ?? 'Aktif') === 'Aktif'; ?>
+                                <span class="badge <?= $is_active ? 'bg-success' : 'bg-danger'; ?>">
+                                    <?= $is_active ? 'Aktif' : 'Non-Aktif'; ?>
+                                </span>
+                            </td>
+
+                            <td>
                                 <?= htmlspecialchars(format_tanggal($admin['created_at'])); ?>
                             </td>
 
@@ -201,8 +216,27 @@ require_once $root . '/includes/navbar.php';
                                     </a>
 
                                     <form method="POST"
+                                          action="<?= base_url('modules/users/toggle_status.php'); ?>"
+                                          data-confirm="Ubah status aktif/non-aktif akun administrator ini?"
+                                          data-confirm-title="Konfirmasi Ubah Status"
+                                          data-confirm-ok="Ya, Ubah"
+                                          style="display:inline;">
+                                        <input type="hidden" name="id" value="<?= (int)$admin['id']; ?>">
+                                        <input type="hidden" name="redirect" value="administrator">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                        <button type="submit"
+                                                class="btn-action <?= $is_active ? 'delete' : 'edit'; ?>"
+                                                title="<?= $is_active ? 'Nonaktifkan Akun' : 'Aktifkan Akun'; ?>">
+                                            <i class="bi <?= $is_active ? 'bi-person-slash' : 'bi-person-check'; ?>"></i>
+                                        </button>
+                                    </form>
+
+                                    <form method="POST"
                                           action="<?= base_url('modules/users/hapus.php'); ?>"
-                                          onsubmit="return confirm('Yakin ingin menghapus akun administrator ini?');">
+                                          data-confirm="Yakin ingin menghapus akun administrator ini? Data yang dihapus tidak dapat dikembalikan."
+                                          data-confirm-title="Konfirmasi Hapus Administrator"
+                                          data-confirm-ok="Ya, Hapus"
+                                          data-confirm-color="#dc3545">
 
                                         <input type="hidden"
                                                name="id"
@@ -228,7 +262,7 @@ require_once $root . '/includes/navbar.php';
                 <?php else: ?>
 
                     <tr>
-                        <td colspan="7" class="empty-data">
+                        <td colspan="9" class="empty-data">
                             <i class="bi bi-person-x"></i>
                             <strong>Belum ada administrator.</strong>
                             <span>Tambahkan akun administrator untuk mulai mengelola sistem.</span>
@@ -241,6 +275,8 @@ require_once $root . '/includes/navbar.php';
             </table>
 
         </div>
+
+        <?= render_pagination($totalFilteredAdmin, $per_page, $pgMeta['current'], ['search' => $keyword]); ?>
     </div>
 </div>
 

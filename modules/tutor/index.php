@@ -12,10 +12,12 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_roles(['superadmin', 'admin']);
+require_permission('tutor', 'monitor');
+
+$can_manage_tutor = has_permission('tutor', 'manage');
 
 $current_page = 'tutor';
-$page_title = 'Pengelolaan Data Tutor';
+$page_title = 'Data Tutor';
 
 $user = current_user();
 
@@ -27,13 +29,46 @@ if (empty($_SESSION['csrf_token'])) {
 // Pencarian dan filter
 $keyword = trim($_GET['keyword'] ?? '');
 $status_filter = $_GET['status'] ?? '';
+$req_page_tutor = (int)($_GET['page'] ?? 1);
+$per_page_tutor = 10;
 
 $allowed_status = ['Aktif', 'Cuti', 'Non-Aktif'];
 
-// Query daftar tutor
+$whereT = " WHERE 1=1 ";
+$params = [];
+
+if ($keyword !== '') {
+    $whereT .= " AND (
+        t.kode_tutor LIKE :keyword_kode
+        OR t.nip LIKE :keyword_nip
+        OR t.nama_tutor LIKE :keyword_nama
+        OR t.keahlian LIKE :keyword_keahlian
+        OR t.email LIKE :keyword_email
+    )";
+
+    $search = '%' . $keyword . '%';
+    $params[':keyword_kode'] = $search;
+    $params[':keyword_nip'] = $search;
+    $params[':keyword_nama'] = $search;
+    $params[':keyword_keahlian'] = $search;
+    $params[':keyword_email'] = $search;
+}
+
+if (in_array($status_filter, $allowed_status, true)) {
+    $whereT .= " AND t.status_tutor = :status";
+    $params[':status'] = $status_filter;
+}
+
+$stmtCountT = $pdo->prepare("SELECT COUNT(*) FROM tutor t $whereT");
+$stmtCountT->execute($params);
+$total_tutor_filtered = (int)$stmtCountT->fetchColumn();
+$pg_tutor = paginate_params($total_tutor_filtered, $per_page_tutor, $req_page_tutor);
+
+// Query daftar tutor dengan pagination database
 $sql = "
     SELECT
         t.id_tutor,
+        t.kode_tutor,
         t.nip,
         t.nama_tutor,
         t.no_telepon,
@@ -44,39 +79,19 @@ $sql = "
         COUNT(DISTINCT k.id_kelas) AS total_kelas
     FROM tutor t
     LEFT JOIN kelas k ON t.id_tutor = k.id_tutor
-    WHERE 1=1
-";
-
-$params = [];
-
-if ($keyword !== '') {
-    $sql .= " AND (
-        t.nip LIKE :keyword_nip
-        OR t.nama_tutor LIKE :keyword_nama
-        OR t.keahlian LIKE :keyword_keahlian
-        OR t.email LIKE :keyword_email
-    )";
-
-    $search = '%' . $keyword . '%';
-
-    $params[':keyword_nip'] = $search;
-    $params[':keyword_nama'] = $search;
-    $params[':keyword_keahlian'] = $search;
-    $params[':keyword_email'] = $search;
-}
-
-if (in_array($status_filter, $allowed_status, true)) {
-    $sql .= " AND t.status_tutor = :status";
-    $params[':status'] = $status_filter;
-}
-
-$sql .= "
+    $whereT
     GROUP BY t.id_tutor
     ORDER BY t.id_tutor DESC
+    LIMIT :lim OFFSET :off
 ";
 
 $stmt = $pdo->prepare($sql);
-$stmt->execute($params);
+foreach ($params as $ktKey => $ktVal) {
+    $stmt->bindValue($ktKey, $ktVal);
+}
+$stmt->bindValue(':lim', $pg_tutor['per_page'], PDO::PARAM_INT);
+$stmt->bindValue(':off', $pg_tutor['offset'], PDO::PARAM_INT);
+$stmt->execute();
 $tutor_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Statistik seluruh tutor
@@ -558,17 +573,505 @@ require_once $root . '/includes/navbar.php';
         padding: 16px;
     }
 }
+/* =====================================
+   PERBAIKAN UKURAN DATA TUTOR
+===================================== */
+
+/* Jarak halaman */
+.tutor-page {
+    padding: 12px 16px 24px;
+}
+
+/* Judul dan tombol */
+.tutor-heading {
+    margin-bottom: 16px;
+}
+
+/* Tombol Tambah Tutor - ukuran ringkas */
+.tutor-heading .btn-tutor-primary {
+    width: auto !important;
+    height: 46px !important;
+    min-height: 46px !important;
+    padding: 0 18px !important;
+
+    gap: 8px !important;
+    border-radius: 9px !important;
+
+    font-size: 13px !important;
+    font-weight: 600 !important;
+}
+
+.tutor-heading .btn-tutor-primary i {
+    font-size: 15px !important;
+}
+
+/* Statistik */
+.tutor-statistics {
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.tutor-stat-card {
+    padding: 12px;
+    gap: 10px;
+}
+
+.tutor-stat-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+}
+
+.tutor-stat-card strong {
+    font-size: 18px;
+}
+
+/* Kartu daftar tutor */
+.tutor-card-header {
+    padding: 12px 15px;
+}
+
+.tutor-card-header h5 {
+    font-size: 13px;
+}
+
+.tutor-filter {
+    padding: 12px 15px;
+}
+
+/* =====================================
+   TABEL TANPA GESER HORIZONTAL
+===================================== */
+
+.tutor-card .table-responsive {
+    overflow-x: hidden !important;
+}
+
+.tutor-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed;
+    margin: 0;
+}
+
+.tutor-table thead th {
+    padding: 10px 7px !important;
+    font-size: 10px !important;
+    white-space: normal !important;
+}
+
+.tutor-table tbody td {
+    padding: 9px 7px !important;
+    font-size: 11px !important;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+/* Lebar masing-masing kolom */
+.tutor-table th:nth-child(1) {
+    width: 4%;
+}
+
+.tutor-table th:nth-child(2) {
+    width: 12%;
+}
+
+.tutor-table th:nth-child(3) {
+    width: 16%;
+}
+
+.tutor-table th:nth-child(4) {
+    width: 14%;
+}
+
+.tutor-table th:nth-child(5) {
+    width: 19%;
+}
+
+.tutor-table th:nth-child(6) {
+    width: 12%;
+}
+
+.tutor-table th:nth-child(7) {
+    width: 12%;
+}
+
+.tutor-table th:nth-child(8) {
+    width: 11%;
+}
+
+/* Kontak agar tidak memaksa tabel melebar */
+.tutor-table td small {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+/* Nama tutor */
+.tutor-name {
+    overflow-wrap: anywhere;
+}
+
+/* Keahlian */
+.tutor-skill {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Kode tutor */
+.tutor-code {
+    overflow-wrap: anywhere;
+}
+
+/* Tombol aksi */
+.btn-tutor-icon {
+    width: 29px;
+    height: 29px;
+    font-size: 11px;
+}
+
+.tutor-actions {
+    gap: 4px;
+}
+
+/* Responsif */
+@media (max-width: 576px) {
+    .tutor-page {
+        padding: 12px 8px;
+    }
+
+    .tutor-heading .btn-tutor-primary {
+        width: auto !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        font-size: 12px !important;
+    }
+
+    .tutor-statistics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tutor-table thead th,
+    .tutor-table tbody td {
+        padding: 7px 4px !important;
+        font-size: 9px !important;
+    }
+}
+
+
+/* =====================================================
+   DATA TUTOR — CLEAN, COMPACT & CONSISTENT TABLE
+   Only affects the tutor page; sidebar and shared layout remain unchanged.
+===================================================== */
+.tutor-page {
+    width: 100%;
+    max-width: 100%;
+    padding: 10px 18px 26px !important;
+    color: #173f3b;
+}
+.tutor-heading {
+    margin-bottom: 16px !important;
+    align-items: center;
+}
+.tutor-page-intro { min-width: 0; }
+.tutor-eyebrow {
+    display: block;
+    margin-bottom: 4px;
+    color: #66827c;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .12em;
+}
+.tutor-heading h3 {
+    margin: 0 0 4px !important;
+    color: #173f3b !important;
+    font-size: 23px !important;
+    line-height: 1.25;
+    font-weight: 750 !important;
+}
+.tutor-heading p {
+    margin: 0 !important;
+    color: #718582 !important;
+    font-size: 12px !important;
+}
+.tutor-heading .btn-tutor-primary {
+    min-height: 40px !important;
+    height: 40px !important;
+    padding: 0 15px !important;
+    border-radius: 9px !important;
+    font-size: 12px !important;
+}
+.tutor-statistics {
+    gap: 11px !important;
+    margin-bottom: 16px !important;
+}
+.tutor-stat-card {
+    min-width: 0;
+    padding: 12px 14px !important;
+    border: 1px solid #e5efec !important;
+    border-radius: 12px !important;
+    box-shadow: 0 3px 12px rgba(20,60,50,.035) !important;
+}
+.tutor-stat-icon {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px;
+    border-radius: 9px !important;
+    font-size: 16px !important;
+}
+.tutor-stat-card span { font-size: 10px !important; }
+.tutor-stat-card strong { font-size: 18px !important; }
+.tutor-card {
+    max-width: 100%;
+    border: 1px solid #e5efec !important;
+    border-radius: 13px !important;
+    box-shadow: 0 3px 14px rgba(23,59,56,.035) !important;
+}
+.tutor-card-header {
+    min-height: 54px;
+    padding: 12px 16px !important;
+}
+.tutor-card-header h5 {
+    font-size: 14px !important;
+    font-weight: 700;
+}
+.tutor-count {
+    padding: 5px 9px !important;
+    border: 1px solid #ccebe5;
+    border-radius: 8px !important;
+    background: #effbf8 !important;
+    font-size: 10px !important;
+}
+.tutor-filter {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 8px !important;
+    padding: 12px 16px !important;
+}
+.tutor-filter input[name="keyword"] {
+    flex: 1 1 280px;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 220px;
+    height: 38px;
+    padding: 8px 11px;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+}
+.tutor-filter input[name="keyword"]::placeholder { color: #93a19d; }
+.tutor-filter select[name="status"] {
+    flex: 0 1 175px;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 150px;
+    height: 38px;
+    padding: 7px 30px 7px 10px;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+}
+.btn-filter, .btn-reset {
+    min-height: 38px !important;
+    height: 38px;
+    padding: 7px 13px !important;
+    border-radius: 8px !important;
+    font-size: 11px !important;
+}
+.tutor-card .table-responsive {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+}
+.tutor-table {
+    width: 100% !important;
+    min-width: 1040px;
+    table-layout: fixed !important;
+    margin: 0 !important;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.tutor-table thead th {
+    padding: 11px 9px !important;
+    background: #f4faf8 !important;
+    color: #60736f !important;
+    border-bottom: 1px solid #e5efec !important;
+    font-size: 10px !important;
+    line-height: 1.3;
+    font-weight: 700 !important;
+    letter-spacing: .025em;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+.tutor-table tbody td {
+    padding: 11px 9px !important;
+    color: #405650 !important;
+    border-bottom: 1px solid #edf2f0 !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+    vertical-align: middle !important;
+    overflow-wrap: break-word;
+}
+.tutor-table tbody tr:last-child td { border-bottom: 0 !important; }
+.tutor-table tbody tr:hover td { background: #fbfefd; }
+.tutor-no-cell {
+    color: #879691 !important;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.tutor-identity {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+.tutor-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: #e8fdff;
+    color: #27877b;
+    font-size: 15px;
+}
+.tutor-identity-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+}
+.tutor-code-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    border: 1px solid #e2ece9;
+    border-radius: 5px;
+    background: #f7faf9;
+    color: #61736e;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.tutor-table .tutor-name {
+    display: block;
+    max-width: 100%;
+    color: #203b36 !important;
+    font-size: 11px !important;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.tutor-nip {
+    display: block;
+    color: #879691;
+    font-size: 10px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.tutor-table .tutor-skill {
+    display: inline-block;
+    max-width: 100%;
+    padding: 5px 8px;
+    border: 1px solid #def4f1;
+    border-radius: 7px;
+    background: #f0fbfa;
+    color: #28776b;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.tutor-contact-cell { min-width: 0; }
+.tutor-phone {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #405650;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+.tutor-phone i { color: #398f82; }
+.tutor-email {
+    display: block;
+    max-width: 100%;
+    margin-top: 3px;
+    color: #879691;
+    font-size: 10px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+.tutor-class-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 52px;
+    padding: 5px 7px;
+    border-radius: 7px;
+    background: #e8f8fb;
+    color: #287b89;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.tutor-status {
+    min-width: 62px;
+    padding: 5px 8px !important;
+    border-radius: 7px !important;
+    font-size: 10px !important;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+}
+.tutor-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px !important;
+}
+.btn-tutor-icon {
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
+    font-size: 11px !important;
+}
+.tutor-empty {
+    padding: 38px 16px !important;
+    color: #879691 !important;
+    text-align: center;
+}
+@media (max-width: 900px) {
+    .tutor-page { padding: 10px 12px 22px !important; }
+    .tutor-statistics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .tutor-table { min-width: 1040px !important; }
+}
+@media (max-width: 576px) {
+    .tutor-heading { align-items: flex-start !important; }
+    .tutor-heading .btn-tutor-primary { width: 100% !important; }
+    .tutor-filter { align-items: stretch; }
+    .tutor-filter input[name="keyword"],
+    .tutor-filter select[name="status"] { flex: 1 1 100%; min-width: 0; }
+    .tutor-filter .btn-filter, .tutor-filter .btn-reset { flex: 1 1 auto; justify-content: center; }
+}
+
 </style>
 
 <div class="tutor-page">
 
     <!-- HEADER -->
     <div class="tutor-heading">
-        <div>
-            <h3>Manajemen Data Tutor</h3>
-            <p>Kelola informasi tutor pengajar Smart Education Parepare.</p>
+        <div class="tutor-page-intro">
+            <span class="tutor-eyebrow">PENGELOLAAN AKADEMIK</span>
+            <h3>Data Tutor</h3>
+            <p>Kelola identitas pengajar, bidang keahlian, kontak, dan status tutor.</p>
         </div>
 
+        <?php if ($can_manage_tutor): ?>
         <button
             type="button"
             class="btn-tutor-primary"
@@ -578,6 +1081,7 @@ require_once $root . '/includes/navbar.php';
             <i class="bi bi-plus-lg"></i>
             Tambah Tutor Baru
         </button>
+        <?php endif; ?>
     </div>
 
     <!-- STATISTIK -->
@@ -635,7 +1139,7 @@ require_once $root . '/includes/navbar.php';
             </h5>
 
             <span class="tutor-count">
-                <?= count($tutor_list); ?> Data Ditampilkan
+                <?= $total_tutor_filtered; ?> Tutor Ditemukan
             </span>
         </div>
 
@@ -646,8 +1150,9 @@ require_once $root . '/includes/navbar.php';
                 type="text"
                 name="keyword"
                 class="form-control"
-                style="max-width:300px;"
-                value="<?= htmlspecialchars($keyword); ?>"
+                placeholder="Cari nama, kode, NIP, atau bidang keahlian"
+                aria-label="Cari data tutor"
+                value="<?= htmlspecialchars($keyword, ENT_QUOTES, 'UTF-8'); ?>"
             >
 
             <select name="status" class="form-select" style="max-width:180px;">
@@ -678,119 +1183,136 @@ require_once $root . '/includes/navbar.php';
         <div class="table-responsive">
 
             <table class="table tutor-table align-middle">
-
+                <?php if ($can_manage_tutor): ?>
+                <colgroup>
+                    <col style="width:4%;">
+                    <col style="width:23%;">
+                    <col style="width:18%;">
+                    <col style="width:24%;">
+                    <col style="width:10%;">
+                    <col style="width:10%;">
+                    <col style="width:11%;">
+                </colgroup>
+                <?php else: ?>
+                <colgroup>
+                    <col style="width:4%;">
+                    <col style="width:25%;">
+                    <col style="width:20%;">
+                    <col style="width:27%;">
+                    <col style="width:12%;">
+                    <col style="width:12%;">
+                </colgroup>
+                <?php endif; ?>
                 <thead>
                     <tr>
-                        <th width="50">No</th>
-                        <th>NIP / Kode</th>
-                        <th>Nama Tutor</th>
+                        <th class="text-center">No</th>
+                        <th>Tutor</th>
                         <th>Bidang Keahlian</th>
                         <th>Kontak</th>
-                        <th>Kelas Diampu</th>
-                        <th>Status</th>
-                        <th class="text-center" width="100">Aksi</th>
+                        <th class="text-center">Kelas</th>
+                        <th class="text-center">Status</th>
+                        <?php if ($can_manage_tutor): ?>
+                            <th class="text-center">Aksi</th>
+                        <?php endif; ?>
                     </tr>
                 </thead>
-
                 <tbody>
-
                 <?php if (empty($tutor_list)): ?>
-
                     <tr>
-                        <td colspan="8" class="tutor-empty">
+                        <td colspan="<?= $can_manage_tutor ? 7 : 6; ?>" class="tutor-empty">
                             <i class="bi bi-person-badge fs-2 d-block mb-2"></i>
                             Tidak ada data tutor yang ditemukan.
                         </td>
                     </tr>
-
                 <?php else: ?>
-
-                    <?php foreach ($tutor_list as $no => $t): ?>
-
+                    <?php $noUrutTutor = $pg_tutor['start_item']; ?>
+                    <?php foreach ($tutor_list as $t): ?>
+                    <?php
+                        $kodeTutorDisplay = $t['kode_tutor'] ?: ('T' . str_pad((string)$t['id_tutor'], 3, '0', STR_PAD_LEFT));
+                        $nipTutorDisplay = trim((string)($t['nip'] ?? ''));
+                        $statusTutorDisplay = (string)($t['status_tutor'] ?? 'Non-Aktif');
+                    ?>
                     <tr>
-                        <td><?= $no + 1; ?></td>
-
+                        <td class="tutor-no-cell"><?= $noUrutTutor++; ?></td>
                         <td>
-                            <span class="tutor-code">
-                                <?= htmlspecialchars($t['nip']); ?>
-                            </span>
-                        </td>
-
-                        <td>
-                            <span class="tutor-name">
-                                <?= htmlspecialchars($t['nama_tutor']); ?>
-                            </span>
-                        </td>
-
-                        <td>
-                            <span class="tutor-skill">
-                                <?= htmlspecialchars($t['keahlian']); ?>
-                            </span>
-                        </td>
-
-                        <td>
-                            <div>
-                                <i class="bi bi-telephone text-success me-1"></i>
-                                <?= htmlspecialchars($t['no_telepon'] ?: '-'); ?>
+                            <div class="tutor-identity">
+                                <div class="tutor-avatar" aria-hidden="true">
+                                    <i class="bi bi-person-badge-fill"></i>
+                                </div>
+                                <div class="tutor-identity-content">
+                                    <span class="tutor-code-badge"><?= htmlspecialchars($kodeTutorDisplay, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <strong class="tutor-name"><?= htmlspecialchars($t['nama_tutor'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></strong>
+                                    <span class="tutor-nip">NIP: <?= htmlspecialchars($nipTutorDisplay !== '' ? $nipTutorDisplay : '-', ENT_QUOTES, 'UTF-8'); ?></span>
+                                </div>
                             </div>
-                            <small class="text-muted">
-                                <?= htmlspecialchars($t['email'] ?: '-'); ?>
-                            </small>
                         </td>
-
                         <td>
-                            <span class="badge bg-info-subtle text-info-emphasis">
-                                <?= (int)$t['total_kelas']; ?> Kelas
+                            <span class="tutor-skill"><?= htmlspecialchars($t['keahlian'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></span>
+                        </td>
+                        <td class="tutor-contact-cell">
+                            <div class="tutor-phone">
+                                <i class="bi bi-telephone" aria-hidden="true"></i>
+                                <span><?= htmlspecialchars($t['no_telepon'] ?: '-', ENT_QUOTES, 'UTF-8'); ?></span>
+                            </div>
+                            <div class="tutor-email" title="<?= htmlspecialchars($t['email'] ?: '-', ENT_QUOTES, 'UTF-8'); ?>">
+                                <?= htmlspecialchars($t['email'] ?: '-', ENT_QUOTES, 'UTF-8'); ?>
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <span class="tutor-class-badge">
+                                <?= (int)$t['total_kelas']; ?> <?= (int)$t['total_kelas'] === 1 ? 'Kelas' : 'Kelas'; ?>
                             </span>
                         </td>
-
-                        <td>
-                            <?php if ($t['status_tutor'] === 'Aktif'): ?>
+                        <td class="text-center">
+                            <?php if ($statusTutorDisplay === 'Aktif'): ?>
                                 <span class="tutor-status status-active">Aktif</span>
-                            <?php elseif ($t['status_tutor'] === 'Cuti'): ?>
+                            <?php elseif ($statusTutorDisplay === 'Cuti'): ?>
                                 <span class="tutor-status status-leave">Cuti</span>
                             <?php else: ?>
                                 <span class="tutor-status status-inactive">Non-Aktif</span>
                             <?php endif; ?>
                         </td>
-
+                        <?php if ($can_manage_tutor): ?>
                         <td>
                             <div class="tutor-actions">
-
                                 <button
                                     type="button"
                                     class="btn-tutor-icon btn-tutor-edit"
                                     data-bs-toggle="modal"
                                     data-bs-target="#modalEditTutor<?= (int)$t['id_tutor']; ?>"
                                     title="Edit Tutor"
+                                    aria-label="Edit <?= htmlspecialchars($t['nama_tutor'], ENT_QUOTES, 'UTF-8'); ?>"
                                 >
                                     <i class="bi bi-pencil-square"></i>
                                 </button>
-
                                 <button
                                     type="button"
                                     class="btn-tutor-icon btn-tutor-delete"
                                     data-bs-toggle="modal"
                                     data-bs-target="#modalHapusTutor<?= (int)$t['id_tutor']; ?>"
                                     title="Hapus Tutor"
+                                    aria-label="Hapus <?= htmlspecialchars($t['nama_tutor'], ENT_QUOTES, 'UTF-8'); ?>"
                                 >
                                     <i class="bi bi-trash"></i>
                                 </button>
-
                             </div>
                         </td>
+                        <?php endif; ?>
                     </tr>
-
                     <?php endforeach; ?>
-
                 <?php endif; ?>
-
                 </tbody>
             </table>
         </div>
+        <?php if ($pg_tutor['total_rows'] > 0): ?>
+            <div class="p-3 border-top bg-white">
+                <?= render_pagination($pg_tutor['total_rows'], $pg_tutor['per_page'], $pg_tutor['current'], ['keyword' => $keyword, 'status' => $status_filter]); ?>
+            </div>
+        <?php endif; ?>
     </div>
 </div>
 
+<?php if ($can_manage_tutor): ?>
 <!-- MODAL TAMBAH TUTOR -->
 <div
     class="modal fade tutor-modal"
@@ -1139,5 +1661,6 @@ require_once $root . '/includes/navbar.php';
 </div>
 
 <?php endforeach; ?>
+<?php endif; ?>
 
 <?php require_once $root . '/includes/footer.php'; ?>

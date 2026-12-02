@@ -12,26 +12,29 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
-require_login();
+require_permission('paket', 'view');
 
-// Hak akses
 $user = current_user();
 
-$is_admin = in_array(
-    $_SESSION['role'] ?? '',
-    ['superadmin', 'admin'],
-    true
-);
+$is_admin = has_permission('paket', 'manage');
 
 $current_page = 'paket';
-$page_title = 'Paket Bimbingan Belajar';
+$page_title = 'Paket Belajar';
 
 // Token keamanan
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Mengambil data paket dan jumlah siswa
+// Statistik seluruh paket langsung dari database
+$all_paket_stats = $pdo->query("SELECT jenjang, status FROM paket_belajar")->fetchAll(PDO::FETCH_ASSOC);
+
+$req_page_paket = (int)($_GET['page'] ?? 1);
+$per_page_paket = 9;
+$total_paket_rows = count($all_paket_stats);
+$pg_paket = paginate_params($total_paket_rows, $per_page_paket, $req_page_paket);
+
+// Mengambil data paket dan jumlah siswa dengan LIMIT/OFFSET
 $sql = "
     SELECT
         p.*,
@@ -45,21 +48,69 @@ $sql = "
         GROUP BY id_paket
     ) ps ON p.id_paket = ps.id_paket
     ORDER BY p.id_paket DESC
+    LIMIT :lim OFFSET :off
 ";
 
-$stmt = $pdo->query($sql);
+$stmt = $pdo->prepare($sql);
+$stmt->bindValue(':lim', $pg_paket['per_page'], PDO::PARAM_INT);
+$stmt->bindValue(':off', $pg_paket['offset'], PDO::PARAM_INT);
+$stmt->execute();
 $paket_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+// Ambil daftar jadwal aktif per paket untuk pemantauan keterhubungan paket-kelas-jadwal
+$jadwal_by_paket = [];
+$stmtJadwalPaket = $pdo->query("
+    SELECT
+        k.id_paket,
+        k.nama_kelas,
+        j.hari,
+        j.jam_mulai,
+        j.jam_selesai,
+        r.kapasitas,
+        k.max_siswa,
+        (SELECT COUNT(*) FROM anggota_kelas ak WHERE ak.id_kelas = k.id_kelas) AS terisi
+    FROM kelas k
+    LEFT JOIN jadwal j ON j.id_kelas = k.id_kelas AND j.status_jadwal = 'Aktif'
+    LEFT JOIN ruangan r ON r.id_ruangan = COALESCE(j.id_ruangan, k.id_ruangan)
+    WHERE k.status_kelas = 'Aktif'
+    ORDER BY FIELD(j.hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'), j.jam_mulai ASC
+");
+foreach ($stmtJadwalPaket->fetchAll(PDO::FETCH_ASSOC) as $jp) {
+    $pid = (int)($jp['id_paket'] ?? 0);
+    if ($pid > 0) {
+        $jadwal_by_paket[$pid][] = $jp;
+    }
+}
+
 // Statistik paket
-$totalPaket = count($paket_list);
+$totalPaket = count($all_paket_stats);
 $totalAktif = 0;
 $totalNonAktif = 0;
 
-foreach ($paket_list as $pk) {
+foreach ($all_paket_stats as $pk) {
     if (strtolower(trim((string) $pk['status'])) === 'aktif') {
         $totalAktif++;
     } else {
         $totalNonAktif++;
+    }
+}
+
+// Jumlah paket berdasarkan jenjang
+$jumlahJenjang = [
+    'TK' => 0,
+    'SD' => 0,
+    'SMP' => 0,
+    'SMA' => 0,
+    'Semua' => 0
+];
+
+foreach ($all_paket_stats as $pk) {
+    $jenjang = strtoupper(trim((string) ($pk['jenjang'] ?? '')));
+
+    if (isset($jumlahJenjang[$jenjang])) {
+        $jumlahJenjang[$jenjang]++;
+    } else {
+        $jumlahJenjang['Semua']++;
     }
 }
 
@@ -108,22 +159,24 @@ require_once $root . '/includes/navbar.php';
     font-size: 13px;
 }
 
-/* TOMBOL */
+/* TOMBOL TAMBAH */
 .btn-paket-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    padding: 11px 18px;
+    gap: 9px;
+    min-height: 46px;
+    padding: 10px 19px;
     border: none;
     border-radius: 10px;
     background: var(--paket-dark);
     color: white;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
     text-decoration: none;
     cursor: pointer;
     transition: .2s;
+    white-space: nowrap;
 }
 
 .btn-paket-primary:hover {
@@ -144,6 +197,7 @@ require_once $root . '/includes/navbar.php';
 
 .btn-paket-secondary:hover {
     background: #626c75;
+    color: white;
 }
 
 /* STATISTIK */
@@ -195,20 +249,22 @@ require_once $root . '/includes/navbar.php';
 .paket-card {
     height: 100%;
     overflow: hidden;
-    border: 1px solid #edf2f1;
+    border: 1px solid #e2efec !important;
     border-radius: 15px;
-    background: white;
+    background: white !important;
     box-shadow: 0 3px 12px rgba(20, 60, 55, .045);
     transition: .2s;
 }
 
 .paket-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 7px 18px rgba(20, 60, 55, .09);
+    transform: translateY(-2px);
+    border-color: #b9e4dc !important;
+    box-shadow: 0 6px 16px rgba(20, 60, 55, .07);
 }
 
 .paket-card .card-header {
     padding: 18px 18px 10px;
+    background: white !important;
 }
 
 .paket-card .card-body {
@@ -223,7 +279,7 @@ require_once $root . '/includes/navbar.php';
 }
 
 .paket-price {
-    color: #172f2c;
+    color: #173b38;
     font-size: 22px;
     font-weight: 800;
 }
@@ -235,11 +291,12 @@ require_once $root . '/includes/navbar.php';
     line-height: 1.7;
 }
 
+/* STATUS */
 .badge-paket-active {
     padding: 5px 9px;
     border-radius: 20px;
-    background: var(--paket-soft);
-    color: #207568;
+    background: #e3f8ed;
+    color: #198754;
     font-size: 10px;
     font-weight: 700;
 }
@@ -247,16 +304,18 @@ require_once $root . '/includes/navbar.php';
 .badge-paket-inactive {
     padding: 5px 9px;
     border-radius: 20px;
-    background: #eeeeee;
-    color: #777;
+    background: #fce8e8;
+    color: #c0392b;
     font-size: 10px;
     font-weight: 700;
 }
 
+/* INFORMASI SISWA */
 .paket-info {
     padding: 13px;
+    border: 1px solid #edf3f1;
     border-radius: 10px;
-    background: #f6f9f8;
+    background: #f5faf9 !important;
     font-size: 12px;
 }
 
@@ -275,6 +334,7 @@ require_once $root . '/includes/navbar.php';
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    transition: .2s;
 }
 
 .btn-paket-edit:hover {
@@ -288,229 +348,154 @@ require_once $root . '/includes/navbar.php';
     justify-content: center;
     width: 42px;
     height: 38px;
-    border: 1px solid #f1a5a5;
+    border: 1px solid #f1c4c4;
     border-radius: 9px;
     background: white;
-    color: #dc4545;
+    color: #dc6565;
     cursor: pointer;
+    transition: .2s;
 }
 
 .btn-paket-delete:hover {
-    background: #dc4545;
-    color: white;
-}
-
-/* MODAL */
-.paket-modal .modal-dialog {
-    max-width: 620px;
-}
-
-.paket-modal .modal-content {
-    max-height: calc(100vh - 30px);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: none;
-    border-radius: 17px;
-    box-shadow: 0 15px 45px rgba(0, 0, 0, .15);
-}
-
-.paket-modal .modal-content > form {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: calc(100vh - 30px);
-    overflow: hidden;
-}
-
-.paket-modal .modal-header {
-    flex: 0 0 auto;
-    padding: 19px 23px;
-    border-bottom: 1px solid #dcefeb;
-    background: var(--paket-soft);
-}
-
-.paket-modal .modal-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--paket-text);
-    font-size: 18px;
-    font-weight: 750;
-}
-
-.paket-modal .modal-title i {
-    color: var(--paket-dark);
-    font-size: 21px;
-}
-
-.paket-modal .modal-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto !important;
-    overscroll-behavior: contain;
-    padding: 22px 23px;
-}
-
-.paket-modal .modal-body::-webkit-scrollbar {
-    width: 7px;
-}
-
-.paket-modal .modal-body::-webkit-scrollbar-track {
-    background: #f1f7f5;
-    border-radius: 10px;
-}
-
-.paket-modal .modal-body::-webkit-scrollbar-thumb {
-    background: #a8dcd2;
-    border-radius: 10px;
-}
-
-.paket-modal .modal-body::-webkit-scrollbar-thumb:hover {
-    background: #72bdb0;
-}
-
-.paket-modal .modal-footer {
-    flex: 0 0 auto;
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    padding: 15px 23px;
-    border-top: 1px solid #e6eeec;
-    background: white;
-}
-
-.paket-modal .form-label {
-    margin-bottom: 7px;
-    color: #244a45;
-    font-size: 12px;
-    font-weight: 650;
-}
-
-.paket-modal .form-control,
-.paket-modal .form-select {
-    min-height: 43px;
-    padding: 10px 12px;
-    border: 1px solid var(--paket-border);
-    border-radius: 9px;
-    background-color: white;
-    color: #263a37;
-    font-size: 12px;
-    box-shadow: none;
-}
-
-.paket-modal textarea.form-control {
-    min-height: 85px;
-    resize: vertical;
-}
-
-.paket-modal .form-control:focus,
-.paket-modal .form-select:focus {
-    border-color: var(--paket-dark);
-    box-shadow: 0 0 0 3px rgba(39, 135, 121, .10);
-}
-
-/* MODAL KONFIRMASI HAPUS */
-.modal-hapus-paket .modal-content {
-    overflow: hidden;
-    border: none;
-    border-radius: 17px;
-    box-shadow: 0 15px 45px rgba(0, 0, 0, .15);
-}
-
-.modal-hapus-paket .modal-header {
-    padding: 18px 22px;
-    background: var(--paket-soft);
-    border-bottom: 1px solid #dcefeb;
-}
-
-.modal-hapus-paket .modal-title {
-    color: var(--paket-text);
-    font-size: 17px;
-    font-weight: 700;
-}
-
-.modal-hapus-paket .modal-body {
-    padding: 28px 24px;
-}
-
-.modal-hapus-paket .icon-hapus {
-    width: 68px;
-    height: 68px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0 auto 17px;
-    border-radius: 50%;
-    background: #fff0f0;
-    color: #dc6565;
-    font-size: 29px;
-}
-
-.modal-hapus-paket .nama-paket-hapus {
-    display: inline-block;
-    margin-top: 5px;
-    padding: 8px 16px;
-    border-radius: 9px;
-    background: var(--paket-soft);
-    color: var(--paket-dark);
-    font-weight: 700;
-}
-
-.modal-hapus-paket .modal-footer {
-    padding: 15px 22px;
-    border-top: 1px solid #e6eeec;
-    background: white;
-}
-
-.btn-konfirmasi-hapus {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    padding: 10px 17px;
-    border: none;
-    border-radius: 9px;
     background: #dc6565;
     color: white;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
 }
 
-.btn-konfirmasi-hapus:hover {
-    background: #c94c4c;
-    color: white;
+
+/* =====================================
+   WARNA JENJANG - SOFT PASTEL
+===================================== */
+
+/* TK - KUNING PASTEL */
+.paket-card.jenjang-tk {
+    background: #FFF7E6 !important;
+    border: 2px solid #EAD9A6 !important;
 }
 
-/* DATA KOSONG */
-.paket-empty {
-    padding: 55px 20px;
-    text-align: center;
+.paket-card.jenjang-tk .badge-jenjang {
+    background: #F5E8C5 !important;
+    color: #80672E !important;
+}
+
+.paket-jenjang-item.tk {
+    background: #FFF7E6 !important;
+    border: 1px solid #EAD9A6 !important;
+    color: #80672E !important;
+}
+
+/* SD - MERAH MUDA PASTEL */
+.paket-card.jenjang-sd {
+    background: #FFF0F0 !important;
+    border: 2px solid #E8BDBD !important;
+}
+
+.paket-card.jenjang-sd .badge-jenjang {
+    background: #F8DCDC !important;
+    color: #985858 !important;
+}
+
+.paket-jenjang-item.sd {
+    background: #FFF0F0 !important;
+    border: 1px solid #E8BDBD !important;
+    color: #985858 !important;
+}
+
+/* SMP - BIRU PASTEL */
+.paket-card.jenjang-smp {
+    background: #EEF5FF !important;
+    border: 2px solid #B8CDEB !important;
+}
+
+.paket-card.jenjang-smp .badge-jenjang {
+    background: #DCE9FA !important;
+    color: #46688F !important;
+}
+
+.paket-jenjang-item.smp {
+    background: #EEF5FF !important;
+    border: 1px solid #B8CDEB !important;
+    color: #46688F !important;
+}
+
+/* SMA - ABU-ABU PASTEL */
+.paket-card.jenjang-sma {
+    background: #F1F2F5 !important;
+    border: 2px solid #CDD1D9 !important;
+}
+
+.paket-card.jenjang-sma .badge-jenjang {
+    background: #E1E4E9 !important;
+    color: #59616D !important;
+}
+
+.paket-jenjang-item.sma {
+    background: #F1F2F5 !important;
+    border: 1px solid #CDD1D9 !important;
+    color: #59616D !important;
+}
+
+/* SEMUA JENJANG - HIJAU PASTEL */
+.paket-card.jenjang-semua {
+    background: #EAF6EE !important;
+    border: 2px solid #BBDCC6 !important;
+}
+
+.paket-card.jenjang-semua .badge-jenjang {
+    background: #D5EBDD !important;
+    color: #477653 !important;
+}
+
+.paket-jenjang-item.semua {
+    background: #EAF6EE !important;
+    border: 1px solid #BBDCC6 !important;
+    color: #477653 !important;
+}
+
+/* HEADER KARTU */
+.paket-card.jenjang-tk .card-header,
+.paket-card.jenjang-sd .card-header,
+.paket-card.jenjang-smp .card-header,
+.paket-card.jenjang-sma .card-header,
+.paket-card.jenjang-semua .card-header {
+    background: transparent !important;
+}
+
+/* INFORMASI SISWA */
+.paket-card.jenjang-tk .paket-info,
+.paket-card.jenjang-sd .paket-info,
+.paket-card.jenjang-smp .paket-info,
+.paket-card.jenjang-sma .paket-info,
+.paket-card.jenjang-semua .paket-info {
+    background: rgba(255,255,255,.65) !important;
+}
+
+
+/* RINGKASAN JENJANG */
+.paket-jenjang-summary {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 24px;
+}
+
+.paket-jenjang-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 16px;
+    border: 1px solid #e2efec;
+    border-radius: 12px;
     background: white;
-    border: 1px solid var(--paket-border);
-    border-radius: 15px;
 }
 
-.paket-empty i {
-    display: block;
-    margin-bottom: 12px;
-    color: #91cfc3;
-    font-size: 38px;
+.paket-jenjang-item strong {
+    font-size: 13px;
 }
 
-.paket-empty strong {
-    display: block;
-    color: var(--paket-text);
-    font-size: 15px;
-}
-
-.paket-empty span {
-    display: block;
-    margin-top: 6px;
-    color: var(--paket-muted);
-    font-size: 12px;
+.paket-jenjang-item span {
+    font-size: 19px;
+    font-weight: 800;
 }
 
 /* RESPONSIVE */
@@ -531,6 +516,10 @@ require_once $root . '/includes/navbar.php';
     .paket-heading .btn-paket-primary {
         width: 100%;
     }
+
+    .paket-jenjang-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (max-width: 576px) {
@@ -548,6 +537,10 @@ require_once $root . '/includes/navbar.php';
     .paket-modal .modal-footer {
         flex-wrap: wrap;
     }
+
+    .paket-jenjang-summary {
+        grid-template-columns: 1fr;
+    }
 }
 </style>
 
@@ -556,8 +549,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER -->
     <div class="paket-heading">
         <div>
-            <h3>Paket Bimbingan Belajar</h3>
-            <p>Kelola paket belajar yang tersedia di Smart Education Parepare.</p>
+            <h3></h3>
+            <p></p>
         </div>
 
         <?php if ($is_admin): ?>
@@ -608,6 +601,36 @@ require_once $root . '/includes/navbar.php';
 
     </div>
 
+    <!-- RINGKASAN JENJANG -->
+    <div class="paket-jenjang-summary">
+
+        <div class="paket-jenjang-item tk">
+            <strong>TK</strong>
+            <span><?= (int) $jumlahJenjang['TK']; ?></span>
+        </div>
+
+        <div class="paket-jenjang-item sd">
+            <strong>SD</strong>
+            <span><?= (int) $jumlahJenjang['SD']; ?></span>
+        </div>
+
+        <div class="paket-jenjang-item smp">
+            <strong>SMP</strong>
+            <span><?= (int) $jumlahJenjang['SMP']; ?></span>
+        </div>
+
+        <div class="paket-jenjang-item sma">
+            <strong>SMA</strong>
+            <span><?= (int) $jumlahJenjang['SMA']; ?></span>
+        </div>
+
+        <div class="paket-jenjang-item semua">
+            <strong>Semua Jenjang</strong>
+            <span><?= (int) $jumlahJenjang['Semua']; ?></span>
+        </div>
+
+    </div>
+
     <!-- DAFTAR PAKET -->
     <div class="row g-4">
 
@@ -617,17 +640,32 @@ require_once $root . '/includes/navbar.php';
 
                 <?php
                 $statusAktif = strtolower(trim((string) $pk['status'])) === 'aktif';
+
+                $jenjangKey = strtolower(trim((string) ($pk['jenjang'] ?? 'semua')));
+
+                $kelasJenjang = in_array(
+                    $jenjangKey,
+                    ['tk', 'sd', 'smp', 'sma'],
+                    true
+                )
+                    ? 'jenjang-' . $jenjangKey
+                    : 'jenjang-semua';
                 ?>
 
                 <div class="col-lg-4 col-md-6">
 
-                    <div class="card paket-card">
+                    <div class="card paket-card <?= htmlspecialchars($kelasJenjang); ?>">
 
-                        <div class="card-header bg-white border-0 d-flex justify-content-between align-items-center">
+                        <div class="card-header border-0 d-flex justify-content-between align-items-center">
 
-                            <span class="badge bg-light text-dark px-3 py-2 rounded-pill">
-                                <?= htmlspecialchars($pk['jenjang']); ?>
-                            </span>
+                            <div class="d-flex align-items-center gap-1">
+                                <span class="badge bg-light text-dark border">
+                                    <?= htmlspecialchars($pk['kode_paket'] ?: ('P' . str_pad((string)$pk['id_paket'], 3, '0', STR_PAD_LEFT))); ?>
+                                </span>
+                                <span class="badge badge-jenjang">
+                                    <?= htmlspecialchars($pk['jenjang']); ?>
+                                </span>
+                            </div>
 
                             <span class="<?= $statusAktif ? 'badge-paket-active' : 'badge-paket-inactive'; ?>">
                                 <?= htmlspecialchars($pk['status']); ?>
@@ -645,6 +683,7 @@ require_once $root . '/includes/navbar.php';
                                 <span class="paket-price">
                                     <?= format_rupiah($pk['harga']); ?>
                                 </span>
+
                                 <span class="text-muted small ms-1">
                                     / bulan
                                 </span>
@@ -657,15 +696,50 @@ require_once $root . '/includes/navbar.php';
                             </p>
 
                             <div class="paket-info mb-3">
-                                <div class="d-flex justify-content-between">
+                                <div class="d-flex justify-content-between mb-1">
+                                    <span class="text-muted">
+                                        <i class="bi bi-bookmark-check me-1"></i>
+                                        Program:
+                                    </span>
+                                    <strong>
+                                        <?= htmlspecialchars(derive_program_by_paket($pk['nama_paket'])); ?>
+                                    </strong>
+                                </div>
+                                <div class="d-flex justify-content-between mb-2">
                                     <span class="text-muted">
                                         <i class="bi bi-people me-1"></i>
                                         Siswa Terdaftar:
                                     </span>
-
                                     <strong>
                                         <?= (int) $pk['jumlah_siswa']; ?> Siswa
                                     </strong>
+                                </div>
+                                <?php $jadwalPaketItems = $jadwal_by_paket[(int)$pk['id_paket']] ?? []; ?>
+                                <div class="pt-2 border-top" style="border-color:#e2efec !important;">
+                                    <div class="small text-muted mb-1">
+                                        <i class="bi bi-calendar3 me-1"></i>
+                                        Kelas &amp; Jadwal Aktif (<?= count($jadwalPaketItems); ?>):
+                                    </div>
+                                    <?php if (!empty($jadwalPaketItems)): ?>
+                                        <?php foreach ($jadwalPaketItems as $jpi): ?>
+                                            <div class="small d-flex justify-content-between align-items-center py-1">
+                                                <span class="text-dark fw-medium">
+                                                    <?= htmlspecialchars($jpi['nama_kelas']); ?>:
+                                                    <?= !empty($jpi['hari'])
+                                                        ? htmlspecialchars($jpi['hari'] . ' ' . substr((string)$jpi['jam_mulai'], 0, 5) . '-' . substr((string)$jpi['jam_selesai'], 0, 5))
+                                                        : '<span class="text-warning-emphasis">Belum dijadwalkan</span>'; ?>
+                                                </span>
+                                                <?php
+                                                $kapJ = (int)($jpi['kapasitas'] ?? 0);
+                                                $maxJ = (int)($jpi['max_siswa'] ?? 0);
+                                                if ($maxJ > 0 && ($kapJ <= 0 || $maxJ < $kapJ)) $kapJ = $maxJ;
+                                                ?>
+                                                <span class="badge bg-white text-dark border"><?= (int)$jpi['terisi']; ?>/<?= $kapJ; ?></span>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <span class="small text-warning-emphasis">Belum ada kelas/jadwal aktif</span>
+                                    <?php endif; ?>
                                 </div>
                             </div>
 
@@ -690,9 +764,7 @@ require_once $root . '/includes/navbar.php';
                                         class="btn-paket-delete"
                                         title="Hapus Paket"
                                         data-bs-toggle="modal"
-                                        data-bs-target="#modalKonfirmasiHapus"
-                                        data-id="<?= (int) $pk['id_paket']; ?>"
-                                        data-nama="<?= htmlspecialchars($pk['nama_paket'], ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-bs-target="#modalHapusPaket<?= (int) $pk['id_paket']; ?>"
                                     >
                                         <i class="bi bi-trash"></i>
                                     </button>
@@ -723,6 +795,10 @@ require_once $root . '/includes/navbar.php';
                                 <form
                                     action="<?= base_url('modules/paket/edit.php'); ?>"
                                     method="POST"
+                                    data-confirm="Simpan perubahan paket <?= htmlspecialchars($pk['nama_paket'], ENT_QUOTES); ?>? Perubahan harga atau status akan disinkronkan dengan tagihan belum dibayar dan pendaftaran terkait."
+                                    data-confirm-title="Konfirmasi Ubah Paket Belajar"
+                                    data-confirm-ok="Ya, Simpan Perubahan"
+                                    data-confirm-icon="question"
                                 >
 
                                     <input
@@ -780,6 +856,7 @@ require_once $root . '/includes/navbar.php';
                                                 class="form-select"
                                                 required
                                             >
+
                                                 <?php
                                                 $jenjangList = [
                                                     'TK',
@@ -791,12 +868,14 @@ require_once $root . '/includes/navbar.php';
                                                 ?>
 
                                                 <?php foreach ($jenjangList as $jenjang): ?>
+
                                                     <option
                                                         value="<?= $jenjang; ?>"
                                                         <?= $pk['jenjang'] === $jenjang ? 'selected' : ''; ?>
                                                     >
                                                         <?= $jenjang; ?>
                                                     </option>
+
                                                 <?php endforeach; ?>
 
                                             </select>
@@ -827,6 +906,7 @@ require_once $root . '/includes/navbar.php';
                                                 name="status"
                                                 class="form-select"
                                             >
+
                                                 <option
                                                     value="aktif"
                                                     <?= $statusAktif ? 'selected' : ''; ?>
@@ -840,6 +920,7 @@ require_once $root . '/includes/navbar.php';
                                                 >
                                                     Nonaktif
                                                 </option>
+
                                             </select>
                                         </div>
 
@@ -852,6 +933,7 @@ require_once $root . '/includes/navbar.php';
                                                 name="deskripsi"
                                                 class="form-control"
                                                 rows="4"
+                                                placeholder="Fasilitas, kurikulum pengajaran, dan target pembelajaran..."
                                             ><?= htmlspecialchars($pk['deskripsi'] ?? ''); ?></textarea>
                                         </div>
 
@@ -883,6 +965,97 @@ require_once $root . '/includes/navbar.php';
                         </div>
                     </div>
 
+                    <!-- MODAL KONFIRMASI HAPUS -->
+                    <div
+                        class="modal fade modal-hapus-paket"
+                        id="modalHapusPaket<?= (int) $pk['id_paket']; ?>"
+                        tabindex="-1"
+                        aria-hidden="true"
+                    >
+
+                        <div class="modal-dialog modal-dialog-centered modal-sm">
+                            <div class="modal-content">
+
+                                <div class="modal-header">
+                                    <h5 class="modal-title">
+                                        Konfirmasi Hapus
+                                    </h5>
+
+                                    <button
+                                        type="button"
+                                        class="btn-close"
+                                        data-bs-dismiss="modal"
+                                        aria-label="Close"
+                                    ></button>
+                                </div>
+
+                                <div class="modal-body text-center">
+
+                                    <div class="icon-hapus">
+                                        <i class="bi bi-trash3"></i>
+                                    </div>
+
+                                    <h6 class="fw-bold mb-2">
+                                        Hapus Paket Belajar?
+                                    </h6>
+
+                                    <p class="text-muted small mb-2">
+                                        Apakah Anda yakin ingin menghapus paket berikut?
+                                    </p>
+
+                                    <div class="nama-paket-hapus">
+                                        <?= htmlspecialchars($pk['nama_paket']); ?>
+                                    </div>
+
+                                    <p class="text-muted small mt-3 mb-0">
+                                        Data yang sudah dihapus tidak dapat dikembalikan.
+                                    </p>
+
+                                </div>
+
+                                <div class="modal-footer justify-content-center">
+
+                                    <button
+                                        type="button"
+                                        class="btn-paket-secondary"
+                                        data-bs-dismiss="modal"
+                                    >
+                                        Batal
+                                    </button>
+
+                                    <form
+                                        action="<?= base_url('modules/paket/delete.php'); ?>"
+                                        method="POST"
+                                    >
+
+                                        <input
+                                            type="hidden"
+                                            name="id_paket"
+                                            value="<?= (int) $pk['id_paket']; ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?= htmlspecialchars($_SESSION['csrf_token']); ?>"
+                                        >
+
+                                        <button
+                                            type="submit"
+                                            class="btn-konfirmasi-hapus"
+                                        >
+                                            <i class="bi bi-trash"></i>
+                                            Ya, Hapus
+                                        </button>
+
+                                    </form>
+
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+
                 <?php endif; ?>
 
             <?php endforeach; ?>
@@ -901,107 +1074,17 @@ require_once $root . '/includes/navbar.php';
 
     </div>
 
+    <?php if ($pg_paket['total_rows'] > 0): ?>
+        <div class="card border-0 shadow-sm mt-4">
+            <div class="card-body py-3">
+                <?= render_pagination($pg_paket['total_rows'], $pg_paket['per_page'], $pg_paket['current'], []); ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
 </div>
 
 <?php if ($is_admin): ?>
-
-    <!-- MODAL KONFIRMASI HAPUS -->
-    <div
-        class="modal fade modal-hapus-paket"
-        id="modalKonfirmasiHapus"
-        tabindex="-1"
-        aria-hidden="true"
-    >
-
-        <div class="modal-dialog modal-dialog-centered">
-
-            <div class="modal-content">
-
-                <div class="modal-header">
-
-                    <h5 class="modal-title">
-                        <i class="bi bi-exclamation-triangle text-warning me-2"></i>
-                        Konfirmasi Hapus Paket
-                    </h5>
-
-                    <button
-                        type="button"
-                        class="btn-close"
-                        data-bs-dismiss="modal"
-                        aria-label="Close"
-                    ></button>
-
-                </div>
-
-                <div class="modal-body text-center">
-
-                    <div class="icon-hapus">
-                        <i class="bi bi-trash3"></i>
-                    </div>
-
-                    <h6 class="fw-bold mb-2">
-                        Apakah Anda yakin?
-                    </h6>
-
-                    <p class="text-muted small mb-2">
-                        Anda akan menghapus paket belajar:
-                    </p>
-
-                    <div
-                        class="nama-paket-hapus"
-                        id="namaPaketHapus"
-                    >
-                        -
-                    </div>
-
-                    <p class="text-muted small mt-3 mb-0">
-                        Tindakan ini tidak dapat dibatalkan.
-                    </p>
-
-                </div>
-
-                <div class="modal-footer">
-
-                    <button
-                        type="button"
-                        class="btn-paket-secondary"
-                        data-bs-dismiss="modal"
-                    >
-                        Batal
-                    </button>
-
-                    <form
-                        action="<?= base_url('modules/paket/delete.php'); ?>"
-                        method="POST"
-                    >
-
-                        <input
-                            type="hidden"
-                            name="id_paket"
-                            id="idPaketHapus"
-                        >
-
-                        <input
-                            type="hidden"
-                            name="csrf_token"
-                            value="<?= htmlspecialchars($_SESSION['csrf_token']); ?>"
-                        >
-
-                        <button
-                            type="submit"
-                            class="btn-konfirmasi-hapus"
-                        >
-                            <i class="bi bi-trash"></i>
-                            Ya, Hapus
-                        </button>
-
-                    </form>
-
-                </div>
-
-            </div>
-        </div>
-    </div>
 
     <!-- MODAL TAMBAH PAKET -->
     <div
@@ -1120,6 +1203,7 @@ require_once $root . '/includes/navbar.php';
                                 name="deskripsi"
                                 class="form-control"
                                 rows="4"
+                                placeholder="Fasilitas, kurikulum pengajaran, dan target pembelajaran..."
                             ></textarea>
                         </div>
 
@@ -1152,31 +1236,5 @@ require_once $root . '/includes/navbar.php';
     </div>
 
 <?php endif; ?>
-
-<!-- JAVASCRIPT MODAL KONFIRMASI HAPUS -->
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-
-    const modalHapus = document.getElementById('modalKonfirmasiHapus');
-
-    if (!modalHapus) {
-        return;
-    }
-
-    modalHapus.addEventListener('show.bs.modal', function (event) {
-
-        const tombol = event.relatedTarget;
-
-        const idPaket = tombol.getAttribute('data-id');
-        const namaPaket = tombol.getAttribute('data-nama');
-
-        document.getElementById('idPaketHapus').value = idPaket;
-
-        document.getElementById('namaPaketHapus').textContent = namaPaket;
-
-    });
-
-});
-</script>
 
 <?php require_once $root . '/includes/footer.php'; ?>
