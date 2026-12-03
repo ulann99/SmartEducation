@@ -385,7 +385,29 @@ if ($aksi === 'verifikasi') {
         if ($finalStatusDok === 'Ditolak' && $finalAlasanDok) {
             $notifMsg .= " Alasan penolakan dokumen: {$finalAlasanDok}";
         }
-        notify_siswa($pdo, (int)$daftar['id_siswa'], 'Pembaruan Verifikasi Pendaftaran', $notifMsg);
+        notify_siswa(
+            $pdo,
+            (int)$daftar['id_siswa'],
+            'Pembaruan Verifikasi Pendaftaran',
+            $notifMsg,
+            'pendaftaran',
+            'pendaftaran',
+            (int)$id_pendaftaran,
+            'reg_verify_' . $id_pendaftaran . '_' . strtolower($status_pendaftaran) . '_' . date('YmdHi'),
+            'portal_siswa/dashboard_siswa.php?menu=paket'
+        );
+
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'perubahan_data',
+            'Perubahan Status Pendaftaran',
+            "Pendaftaran {$daftar['nomor_registrasi']} ({$daftar['nama_lengkap']}) diperbarui menjadi {$status_pendaftaran}.",
+            'pendaftaran',
+            (int)$id_pendaftaran,
+            'adm_reg_verify_' . $id_pendaftaran . '_' . strtolower($status_pendaftaran) . '_' . date('YmdHi'),
+            'modules/pendaftaran/index.php'
+        );
 
         $pdo->commit();
         reg_redirect('success', "Verifikasi {$daftar['nomor_registrasi']} ({$daftar['nama_lengkap']}) berhasil disimpan{$pesanExtra}.", $backTarget);

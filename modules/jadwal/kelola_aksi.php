@@ -61,6 +61,38 @@ try {
             $updKelas->execute([':id_kelas' => $jadwal['id_kelas']]);
         }
 
+        $stmtKelasNama = $pdo->prepare("SELECT nama_kelas FROM kelas WHERE id_kelas = ?");
+        $stmtKelasNama->execute([$jadwal['id_kelas']]);
+        $namaKelasBatal = (string)($stmtKelasNama->fetchColumn() ?: 'Kelas');
+
+        $stmtAnggotaBatal = $pdo->prepare("SELECT id_siswa FROM anggota_kelas WHERE id_kelas = ?");
+        $stmtAnggotaBatal->execute([$jadwal['id_kelas']]);
+        foreach ($stmtAnggotaBatal->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+            notify_siswa(
+                $pdo,
+                (int)$sid,
+                'Perubahan Jadwal Kelas',
+                'Jadwal kelas ' . $namaKelasBatal . ' (' . $jadwal['hari'] . ' ' . substr((string)$jadwal['jam_mulai'], 0, 5) . '-' . substr((string)$jadwal['jam_selesai'], 0, 5) . ' WITA) telah dibatalkan oleh Admin.',
+                'jadwal',
+                'jadwal',
+                (int)$id_jadwal,
+                'jadwal_batal_' . $id_jadwal . '_s' . (int)$sid . '_' . date('YmdHi'),
+                'portal_siswa/dashboard_siswa.php?menu=jadwal'
+            );
+        }
+
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'jadwal',
+            'Jadwal Kelas Dibatalkan',
+            'Jadwal kelas ' . $namaKelasBatal . ' (' . $jadwal['hari'] . ' ' . substr((string)$jadwal['jam_mulai'], 0, 5) . '-' . substr((string)$jadwal['jam_selesai'], 0, 5) . ') telah dibatalkan.',
+            'jadwal',
+            (int)$id_jadwal,
+            'adm_jadwal_batal_' . $id_jadwal . '_' . date('YmdHi'),
+            'modules/jadwal/informasi.php'
+        );
+
         $pdo->commit();
         set_flash('success', 'Jadwal berhasil dibatalkan dan disinkronkan.');
         header('Location: ' . $redirect);
@@ -251,9 +283,26 @@ try {
                 $pdo,
                 (int)$sid,
                 'Perubahan Jadwal Kelas',
-                'Jadwal kelas ' . $namaKelas . ' diperbarui menjadi ' . $hari . ' ' . substr($jam_mulai, 0, 5) . '-' . substr($jam_selesai, 0, 5) . ' WITA bersama ' . $tutorRow['nama_tutor'] . ' di ' . $ruangRow['nama_ruangan'] . '.'
+                'Jadwal kelas ' . $namaKelas . ' diperbarui menjadi ' . $hari . ' ' . substr($jam_mulai, 0, 5) . '-' . substr($jam_selesai, 0, 5) . ' WITA bersama ' . $tutorRow['nama_tutor'] . ' di ' . $ruangRow['nama_ruangan'] . '.',
+                'jadwal',
+                'jadwal',
+                (int)$id_jadwal,
+                'jadwal_ubah_' . $id_jadwal . '_s' . (int)$sid . '_' . date('YmdHi'),
+                'portal_siswa/dashboard_siswa.php?menu=jadwal'
             );
         }
+
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'jadwal',
+            'Perubahan Jadwal & Kelas',
+            'Jadwal kelas ' . $namaKelas . ' diperbarui menjadi ' . $hari . ' ' . substr($jam_mulai, 0, 5) . '-' . substr($jam_selesai, 0, 5) . ' WITA (' . $ruangRow['nama_ruangan'] . ').',
+            'jadwal',
+            (int)$id_jadwal,
+            'adm_jadwal_ubah_' . $id_jadwal . '_' . date('YmdHi'),
+            'modules/jadwal/informasi.php'
+        );
 
         $pdo->commit();
         set_flash('success', 'Jadwal berhasil diperbarui dan disinkronkan ke kelas serta portal siswa.');

@@ -117,13 +117,129 @@ function current_user() {
         return null;
     }
     return [
-        'id' => $_SESSION['user_id'],
-        'username' => $_SESSION['username'],
-        'nama_lengkap' => $_SESSION['nama_lengkap'],
-        'role' => $_SESSION['role'],
+        'id' => (int)$_SESSION['user_id'],
+        'id_user' => (int)$_SESSION['user_id'],
+        'kode_user' => $_SESSION['kode_user'] ?? '',
+        'username' => $_SESSION['username'] ?? '',
+        'nama_lengkap' => $_SESSION['nama_lengkap'] ?? '',
+        'role' => $_SESSION['role'] ?? '',
         'email' => $_SESSION['email'] ?? '',
+        'no_telepon' => $_SESSION['no_telepon'] ?? '',
+        'alamat' => $_SESSION['alamat'] ?? '',
         'id_siswa' => $_SESSION['id_siswa'] ?? null,
         'foto' => $_SESSION['foto'] ?? 'default.png'
+    ];
+}
+
+function get_logged_in_user_detail(PDO $pdo) {
+    if (!is_logged_in()) {
+        return null;
+    }
+    $stmt = $pdo->prepare("
+        SELECT id, kode_user, username, nama_lengkap, email, no_telepon, alamat, role, id_siswa, foto, status, created_at, updated_at
+        FROM users
+        WHERE id = :id
+        LIMIT 1
+    ");
+    $stmt->execute([':id' => (int)$_SESSION['user_id']]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return null;
+    }
+
+    $_SESSION['kode_user']    = $row['kode_user'] ?? '';
+    $_SESSION['username']     = $row['username'];
+    $_SESSION['nama_lengkap'] = $row['nama_lengkap'];
+    $_SESSION['email']        = $row['email'] ?? '';
+    $_SESSION['no_telepon']   = $row['no_telepon'] ?? '';
+    $_SESSION['alamat']       = $row['alamat'] ?? '';
+    $_SESSION['role']         = $row['role'];
+    $_SESSION['id_siswa']     = $row['id_siswa'];
+    $_SESSION['foto']         = $row['foto'] ?: 'default.png';
+
+    return $row;
+}
+
+function get_user_avatar_url($foto) {
+    $foto = trim((string)($foto ?? ''));
+    if ($foto === '' || $foto === 'default.png') {
+        return null;
+    }
+    $rootDir = dirname(__DIR__);
+    $clean = ltrim(str_replace('\\', '/', $foto), '/');
+    if (strpos($clean, '..') !== false) {
+        return null;
+    }
+    if (is_file($rootDir . '/' . $clean)) {
+        return base_url($clean);
+    }
+    $baseName = basename($clean);
+    if (is_file($rootDir . '/assets/images/profil/' . $baseName)) {
+        return base_url('assets/images/profil/' . $baseName);
+    }
+    if (is_file($rootDir . '/assets/images/uploads/' . $baseName)) {
+        return base_url('assets/images/uploads/' . $baseName);
+    }
+    return null;
+}
+
+function upload_profile_photo($file, $old_foto = null, $max_size = 2097152) {
+    if (!isset($file['error']) || is_array($file['error'])) {
+        return ['success' => false, 'message' => 'Parameter berkas foto profil tidak valid.'];
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        return ['success' => false, 'message' => 'Gagal mengunggah foto profil. Kode kesalahan: ' . $file['error']];
+    }
+    if ((int)$file['size'] <= 0 || (int)$file['size'] > $max_size) {
+        return ['success' => false, 'message' => 'Ukuran foto profil maksimal 2 MB.'];
+    }
+
+    $ext = strtolower(pathinfo((string)($file['name'] ?? ''), PATHINFO_EXTENSION));
+    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+        return ['success' => false, 'message' => 'Format foto profil harus JPG, JPEG, PNG, atau WEBP.'];
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($file['tmp_name']);
+    $allowed_mimes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!in_array($mime, $allowed_mimes, true)) {
+        return ['success' => false, 'message' => 'Tipe MIME berkas tidak valid. Hanya gambar JPG, PNG, atau WEBP yang diizinkan.'];
+    }
+
+    $imgInfo = @getimagesize($file['tmp_name']);
+    $imgType = $imgInfo[2] ?? 0;
+    if ($imgInfo === false || !in_array($imgType, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+        return ['success' => false, 'message' => 'Berkas gambar tidak valid atau rusak.'];
+    }
+
+    $safe_ext = ($mime === 'image/png') ? 'png' : (($mime === 'image/webp') ? 'webp' : 'jpg');
+    $new_filename = 'profil_' . date('YmdHis') . '_' . bin2hex(random_bytes(6)) . '.' . $safe_ext;
+
+    $rootDir = dirname(__DIR__);
+    $target_dir = $rootDir . '/assets/images/profil/';
+    if (!is_dir($target_dir)) {
+        mkdir($target_dir, 0755, true);
+    }
+
+    $target_path = $target_dir . $new_filename;
+    if (!move_uploaded_file($file['tmp_name'], $target_path)) {
+        return ['success' => false, 'message' => 'Gagal menyimpan file foto profil.'];
+    }
+
+    if (!empty($old_foto) && $old_foto !== 'default.png') {
+        $oldClean = ltrim(str_replace('\\', '/', (string)$old_foto), '/');
+        if (strpos($oldClean, 'assets/images/profil/') === 0 && strpos($oldClean, '..') === false) {
+            $oldPath = $rootDir . '/' . $oldClean;
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
+        }
+    }
+
+    return [
+        'success' => true,
+        'filename' => $new_filename,
+        'relative_path' => 'assets/images/profil/' . $new_filename,
     ];
 }
 
@@ -137,7 +253,7 @@ function require_login() {
 
     // Pastikan akun masih aktif di database
     try {
-        $stmt = $pdo->prepare("SELECT status, role, id_siswa FROM users WHERE id = :id LIMIT 1");
+        $stmt = $pdo->prepare("SELECT status, role, id_siswa, foto, nama_lengkap, email, kode_user FROM users WHERE id = :id LIMIT 1");
         $stmt->execute([':id' => (int)$_SESSION['user_id']]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row || ($row['status'] ?? 'Aktif') !== 'Aktif') {
@@ -150,6 +266,10 @@ function require_login() {
         }
         $_SESSION['role'] = $row['role'];
         $_SESSION['id_siswa'] = $row['id_siswa'];
+        $_SESSION['kode_user'] = $row['kode_user'] ?? '';
+        $_SESSION['nama_lengkap'] = $row['nama_lengkap'];
+        $_SESSION['email'] = $row['email'] ?? '';
+        $_SESSION['foto'] = $row['foto'] ?: 'default.png';
     } catch (PDOException $e) {
         error_log('require_login status check error: ' . $e->getMessage());
     }
@@ -289,6 +409,18 @@ function rbac_fixed_matrix() {
         ],
         'informasi_jadwal' => [
             'label'           => 'Informasi Jadwal',
+            'superadmin'      => 'manage',
+            'admin'           => 'manage',
+            'siswa_orang_tua' => 'view',
+        ],
+        'profil' => [
+            'label'           => 'Data Pribadi (Akun Sendiri)',
+            'superadmin'      => 'manage',
+            'admin'           => 'manage',
+            'siswa_orang_tua' => 'manage',
+        ],
+        'notifikasi' => [
+            'label'           => 'Notifikasi Sistem',
             'superadmin'      => 'manage',
             'admin'           => 'manage',
             'siswa_orang_tua' => 'view',
@@ -648,26 +780,590 @@ function audit_jadwal_conflicts(PDO $pdo) {
 }
 
 /**
- * Kirim notifikasi ke siswa pada tabel notifikasi.
+ * Metadata ikon & warna kategori notifikasi.
  */
-function notify_siswa(PDO $pdo, $id_siswa, $judul, $pesan) {
-    $id_siswa = (int)$id_siswa;
-    if ($id_siswa <= 0) {
-        return;
+function notification_category_meta($kategori) {
+    $map = [
+        'pembayaran' => [
+            'label' => 'Pembayaran',
+            'icon'  => 'bi-wallet2',
+            'badge' => 'bg-success-subtle text-success border border-success-subtle',
+        ],
+        'verifikasi_pembayaran' => [
+            'label' => 'Verifikasi Pembayaran',
+            'icon'  => 'bi-shield-exclamation',
+            'badge' => 'bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+        ],
+        'pengingat_pembayaran' => [
+            'label' => 'Pengingat Pembayaran',
+            'icon'  => 'bi-alarm',
+            'badge' => 'bg-danger-subtle text-danger border border-danger-subtle',
+        ],
+        'pendaftaran' => [
+            'label' => 'Pendaftaran',
+            'icon'  => 'bi-person-plus',
+            'badge' => 'bg-info-subtle text-info-emphasis border border-info-subtle',
+        ],
+        'perubahan_data' => [
+            'label' => 'Perubahan Data',
+            'icon'  => 'bi-pencil-square',
+            'badge' => 'bg-primary-subtle text-primary border border-primary-subtle',
+        ],
+        'jadwal' => [
+            'label' => 'Jadwal & Kelas',
+            'icon'  => 'bi-calendar3',
+            'badge' => 'bg-teal-subtle text-dark border',
+        ],
+        'paket' => [
+            'label' => 'Paket Belajar',
+            'icon'  => 'bi-journal-bookmark',
+            'badge' => 'bg-secondary-subtle text-dark border',
+        ],
+    ];
+    return $map[$kategori] ?? [
+        'label' => 'Informasi',
+        'icon'  => 'bi-bell',
+        'badge' => 'bg-light text-dark border',
+    ];
+}
+
+/**
+ * Buat satu notifikasi tersimpan di database dengan proteksi duplikasi event_key.
+ */
+function create_notification(PDO $pdo, array $data) {
+    $id_user   = !empty($data['id_user']) ? (int)$data['id_user'] : null;
+    $id_siswa  = !empty($data['id_siswa']) ? (int)$data['id_siswa'] : null;
+    $role      = !empty($data['role_target']) ? (string)$data['role_target'] : null;
+    $kategori  = trim((string)($data['kategori'] ?? 'umum')) ?: 'umum';
+    $judul     = mb_substr(trim((string)($data['judul'] ?? 'Notifikasi')), 0, 150);
+    $pesan     = trim((string)($data['pesan'] ?? ''));
+    $ref_tipe  = !empty($data['referensi_tipe']) ? mb_substr((string)$data['referensi_tipe'], 0, 50) : null;
+    $ref_id    = !empty($data['referensi_id']) ? (int)$data['referensi_id'] : null;
+    $event_key = !empty($data['event_key']) ? mb_substr(trim((string)$data['event_key']), 0, 120) : null;
+    $link      = !empty($data['link_tujuan']) ? mb_substr(trim((string)$data['link_tujuan']), 0, 255) : null;
+
+    if ($judul === '' || $pesan === '' || ($id_user === null && $id_siswa === null)) {
+        return false;
+    }
+
+    try {
+        if ($event_key !== null && $id_user === null && $id_siswa !== null) {
+            $cek = $pdo->prepare("SELECT id_notifikasi FROM notifikasi WHERE id_siswa = :sid AND event_key = :ek LIMIT 1");
+            $cek->execute([':sid' => $id_siswa, ':ek' => $event_key]);
+            if ($cek->fetchColumn()) {
+                return false;
+            }
+        }
+
+        $sql = ($event_key !== null && $id_user !== null)
+            ? "INSERT IGNORE INTO notifikasi (id_user, id_siswa, role_target, kategori, judul, pesan, referensi_tipe, referensi_id, event_key, link_tujuan, status_baca)
+               VALUES (:id_user, :id_siswa, :role_target, :kategori, :judul, :pesan, :ref_tipe, :ref_id, :event_key, :link_tujuan, 'Belum Dibaca')"
+            : "INSERT INTO notifikasi (id_user, id_siswa, role_target, kategori, judul, pesan, referensi_tipe, referensi_id, event_key, link_tujuan, status_baca)
+               VALUES (:id_user, :id_siswa, :role_target, :kategori, :judul, :pesan, :ref_tipe, :ref_id, :event_key, :link_tujuan, 'Belum Dibaca')";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([
+            ':id_user'     => $id_user,
+            ':id_siswa'    => $id_siswa,
+            ':role_target' => $role,
+            ':kategori'    => $kategori,
+            ':judul'       => $judul,
+            ':pesan'       => $pesan,
+            ':ref_tipe'    => $ref_tipe,
+            ':ref_id'      => $ref_id,
+            ':event_key'   => $event_key,
+            ':link_tujuan' => $link,
+        ]);
+        return $stmt->rowCount() > 0;
+    } catch (Throwable $e) {
+        error_log('create_notification error: ' . $e->getMessage());
+        return false;
+    }
+}
+
+/**
+ * Kirim notifikasi ke seluruh pengguna aktif pada role tertentu (mis. admin, superadmin).
+ */
+function notify_role_users(
+    PDO $pdo,
+    array $roles,
+    $kategori,
+    $judul,
+    $pesan,
+    $referensi_tipe = null,
+    $referensi_id = null,
+    $event_key_prefix = null,
+    $link_tujuan = null
+) {
+    if (empty($roles)) {
+        return 0;
     }
     try {
+        $placeholders = [];
+        $params = [];
+        foreach (array_values($roles) as $idx => $r) {
+            $ph = ':r' . $idx;
+            $placeholders[] = $ph;
+            $params[$ph] = $r;
+        }
         $stmt = $pdo->prepare("
-            INSERT INTO notifikasi (id_siswa, judul, pesan, status_baca)
-            VALUES (:id_siswa, :judul, :pesan, 'Belum Dibaca')
+            SELECT id, role
+            FROM users
+            WHERE status = 'Aktif'
+              AND role IN (" . implode(',', $placeholders) . ")
         ");
-        $stmt->execute([
-            ':id_siswa' => $id_siswa,
-            ':judul'    => mb_substr((string)$judul, 0, 150),
-            ':pesan'    => (string)$pesan,
+        $stmt->execute($params);
+        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $count = 0;
+        foreach ($users as $u) {
+            $ek = $event_key_prefix ? ($event_key_prefix . '_u' . (int)$u['id']) : null;
+            if (create_notification($pdo, [
+                'id_user'        => (int)$u['id'],
+                'role_target'    => $u['role'],
+                'kategori'       => $kategori,
+                'judul'          => $judul,
+                'pesan'          => $pesan,
+                'referensi_tipe' => $referensi_tipe,
+                'referensi_id'   => $referensi_id,
+                'event_key'      => $ek,
+                'link_tujuan'    => $link_tujuan,
+            ])) {
+                $count++;
+            }
+        }
+        return $count;
+    } catch (Throwable $e) {
+        error_log('notify_role_users error: ' . $e->getMessage());
+        return 0;
+    }
+}
+
+/**
+ * Kirim notifikasi ke siswa pada tabel notifikasi (terhubung otomatis dengan akun users.id).
+ */
+function notify_siswa(
+    PDO $pdo,
+    $id_siswa,
+    $judul,
+    $pesan,
+    $kategori = 'umum',
+    $referensi_tipe = null,
+    $referensi_id = null,
+    $event_key = null,
+    $link_tujuan = null
+) {
+    $id_siswa = (int)$id_siswa;
+    if ($id_siswa <= 0) {
+        return false;
+    }
+    try {
+        $stmtU = $pdo->prepare("SELECT id FROM users WHERE id_siswa = :sid LIMIT 1");
+        $stmtU->execute([':sid' => $id_siswa]);
+        $uid = $stmtU->fetchColumn();
+
+        return create_notification($pdo, [
+            'id_user'        => $uid ? (int)$uid : null,
+            'id_siswa'       => $id_siswa,
+            'role_target'    => 'siswa_orang_tua',
+            'kategori'       => $kategori,
+            'judul'          => $judul,
+            'pesan'          => $pesan,
+            'referensi_tipe' => $referensi_tipe,
+            'referensi_id'   => $referensi_id,
+            'event_key'      => $event_key,
+            'link_tujuan'    => $link_tujuan,
         ]);
     } catch (Throwable $e) {
         error_log('notify_siswa error: ' . $e->getMessage());
+        return false;
     }
+}
+
+/**
+ * Sinkronisasi notifikasi berbasis kejadian nyata di database (idempoten via event_key).
+ * Tidak pernah membuat notifikasi berulang kali untuk kejadian yang sama.
+ */
+function sync_user_notifications(PDO $pdo, $user_id, $role = null, $id_siswa = null) {
+    $user_id = (int)$user_id;
+    if ($user_id <= 0) {
+        return;
+    }
+    $normRole = rbac_normalize_role($role ?? ($_SESSION['role'] ?? ''));
+    $id_siswa = (int)($id_siswa ?? ($_SESSION['id_siswa'] ?? 0));
+
+    try {
+        if ($normRole === 'admin' || $normRole === 'superadmin') {
+            // 1. Pembayaran menunggu verifikasi
+            $qPendingPay = $pdo->query("
+                SELECT pb.id_pembayaran, pb.jumlah_bayar, pb.metode_pembayaran, pb.jenis_pembayaran,
+                       s.nama_lengkap, t.kode_tagihan
+                FROM pembayaran pb
+                LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
+                LEFT JOIN siswa s ON s.id_siswa = COALESCE(pb.id_siswa, pd.id_siswa)
+                LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
+                WHERE pb.status_pembayaran = 'Menunggu'
+                ORDER BY pb.id_pembayaran DESC
+                LIMIT 10
+            ");
+            foreach ($qPendingPay->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $pid = (int)$r['id_pembayaran'];
+                $nama = $r['nama_lengkap'] ?? 'Siswa';
+                $kodeTag = !empty($r['kode_tagihan']) ? " ({$r['kode_tagihan']})" : '';
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'role_target'    => $normRole,
+                    'kategori'       => 'verifikasi_pembayaran',
+                    'judul'          => 'Pembayaran Perlu Diverifikasi',
+                    'pesan'          => "{$nama} melakukan pembayaran {$r['jenis_pembayaran']}{$kodeTag} sebesar " . format_rupiah($r['jumlah_bayar']) . " via {$r['metode_pembayaran']} dan menunggu verifikasi.",
+                    'referensi_tipe' => 'pembayaran',
+                    'referensi_id'   => $pid,
+                    'event_key'      => "sync_pay_verify_{$pid}_u{$user_id}",
+                    'link_tujuan'    => 'modules/pembayaran/index.php?tab=kelola',
+                ]);
+            }
+
+            // 2. Pendaftaran siswa baru / menunggu verifikasi
+            $qPendingReg = $pdo->query("
+                SELECT pd.id_pendaftaran, pd.nomor_registrasi, s.nama_lengkap, pk.nama_paket
+                FROM pendaftaran pd
+                INNER JOIN siswa s ON s.id_siswa = pd.id_siswa
+                LEFT JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
+                WHERE pd.status_pendaftaran = 'Menunggu'
+                ORDER BY pd.id_pendaftaran DESC
+                LIMIT 10
+            ");
+            foreach ($qPendingReg->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $rid = (int)$r['id_pendaftaran'];
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'role_target'    => $normRole,
+                    'kategori'       => 'pendaftaran',
+                    'judul'          => 'Pendaftaran Siswa Baru',
+                    'pesan'          => "Pendaftaran {$r['nomor_registrasi']} atas nama {$r['nama_lengkap']} untuk paket " . ($r['nama_paket'] ?? '-') . " berstatus Menunggu verifikasi.",
+                    'referensi_tipe' => 'pendaftaran',
+                    'referensi_id'   => $rid,
+                    'event_key'      => "sync_reg_pending_{$rid}_u{$user_id}",
+                    'link_tujuan'    => 'modules/pendaftaran/index.php',
+                ]);
+            }
+
+            // 3. Pembayaran siswa terbaru yang berhasil (7 hari terakhir)
+            $qRecentPay = $pdo->query("
+                SELECT pb.id_pembayaran, pb.jumlah_bayar, pb.metode_pembayaran, s.nama_lengkap, t.kode_tagihan
+                FROM pembayaran pb
+                LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
+                LEFT JOIN siswa s ON s.id_siswa = COALESCE(pb.id_siswa, pd.id_siswa)
+                LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
+                WHERE pb.status_pembayaran = 'Berhasil'
+                  AND pb.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                ORDER BY pb.id_pembayaran DESC
+                LIMIT 5
+            ");
+            foreach ($qRecentPay->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $pid = (int)$r['id_pembayaran'];
+                $nama = $r['nama_lengkap'] ?? 'Siswa';
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'role_target'    => $normRole,
+                    'kategori'       => 'pembayaran',
+                    'judul'          => 'Pembayaran Siswa Tercatat',
+                    'pesan'          => "Pembayaran dari {$nama} sebesar " . format_rupiah($r['jumlah_bayar']) . " ({$r['metode_pembayaran']}) berstatus Berhasil.",
+                    'referensi_tipe' => 'pembayaran',
+                    'referensi_id'   => $pid,
+                    'event_key'      => "sync_pay_ok_{$pid}_u{$user_id}",
+                    'link_tujuan'    => 'modules/pembayaran/index.php?tab=riwayat',
+                ]);
+            }
+
+            // 4. Notifikasi terkait jadwal dan kelas
+            $conflicts = audit_jadwal_conflicts($pdo);
+            if (!empty($conflicts)) {
+                $first = $conflicts[0];
+                $sig = substr(md5($first['detail']), 0, 10);
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'role_target'    => $normRole,
+                    'kategori'       => 'jadwal',
+                    'judul'          => 'Peringatan Jadwal & Kelas (' . count($conflicts) . ' Konflik)',
+                    'pesan'          => $first['detail'] . (count($conflicts) > 1 ? ' Serta ' . (count($conflicts) - 1) . ' konflik jadwal lainnya.' : ''),
+                    'referensi_tipe' => 'jadwal',
+                    'event_key'      => "sync_jadwal_conflict_{$sig}_u{$user_id}",
+                    'link_tujuan'    => 'modules/jadwal/informasi.php',
+                ]);
+            } else {
+                $qJadwal = $pdo->query("
+                    SELECT j.id_jadwal, j.hari, j.jam_mulai, j.jam_selesai, k.nama_kelas, t.nama_tutor
+                    FROM jadwal j
+                    INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+                    INNER JOIN tutor t ON t.id_tutor = j.id_tutor
+                    WHERE j.status_jadwal = 'Aktif'
+                    ORDER BY j.id_jadwal DESC
+                    LIMIT 3
+                ");
+                foreach ($qJadwal->fetchAll(PDO::FETCH_ASSOC) as $j) {
+                    $jid = (int)$j['id_jadwal'];
+                    create_notification($pdo, [
+                        'id_user'        => $user_id,
+                        'role_target'    => $normRole,
+                        'kategori'       => 'jadwal',
+                        'judul'          => 'Jadwal Kelas Aktif: ' . $j['nama_kelas'],
+                        'pesan'          => "Kelas {$j['nama_kelas']} dijadwalkan setiap {$j['hari']} pukul " . substr((string)$j['jam_mulai'], 0, 5) . "-" . substr((string)$j['jam_selesai'], 0, 5) . " WITA bersama {$j['nama_tutor']}.",
+                        'referensi_tipe' => 'jadwal',
+                        'referensi_id'   => $jid,
+                        'event_key'      => "sync_jadwal_info_{$jid}_u{$user_id}",
+                        'link_tujuan'    => 'modules/jadwal/informasi.php',
+                    ]);
+                }
+            }
+        } elseif ($normRole === 'siswa_orang_tua' && $id_siswa > 0) {
+            // 1. Tagihan belum dibayar / pengingat pembayaran
+            $stmtTag = $pdo->prepare("
+                SELECT t.id_tagihan, t.kode_tagihan, t.jenis_tagihan, t.periode_tagihan, t.nominal, t.jatuh_tempo, pk.nama_paket
+                FROM tagihan t
+                LEFT JOIN paket_belajar pk ON pk.id_paket = t.id_paket
+                WHERE t.id_siswa = :sid
+                  AND t.status_tagihan = 'Belum Dibayar'
+                ORDER BY t.jatuh_tempo ASC
+                LIMIT 10
+            ");
+            $stmtTag->execute([':sid' => $id_siswa]);
+            $today = date('Y-m-d');
+            foreach ($stmtTag->fetchAll(PDO::FETCH_ASSOC) as $tg) {
+                $tid = (int)$tg['id_tagihan'];
+                $isOverdue = !empty($tg['jatuh_tempo']) && $tg['jatuh_tempo'] < $today;
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'id_siswa'       => $id_siswa,
+                    'role_target'    => 'siswa_orang_tua',
+                    'kategori'       => $isOverdue ? 'pengingat_pembayaran' : 'pembayaran',
+                    'judul'          => $isOverdue ? 'Pengingat Pembayaran Jatuh Tempo' : 'Informasi Tagihan Pembayaran',
+                    'pesan'          => "Tagihan {$tg['kode_tagihan']} ({$tg['jenis_tagihan']} - {$tg['periode_tagihan']}) untuk paket " . ($tg['nama_paket'] ?? '-') . " sebesar " . format_rupiah($tg['nominal']) . " jatuh tempo " . format_tanggal($tg['jatuh_tempo']) . ".",
+                    'referensi_tipe' => 'tagihan',
+                    'referensi_id'   => $tid,
+                    'event_key'      => ($isOverdue ? "sync_tag_overdue_" : "sync_tag_due_") . "{$tid}_u{$user_id}",
+                    'link_tujuan'    => 'portal_siswa/dashboard_siswa.php?menu=tagihan',
+                ]);
+            }
+
+            // 2. Status pembayaran siswa terbaru
+            $stmtPay = $pdo->prepare("
+                SELECT pb.id_pembayaran, pb.jenis_pembayaran, pb.jumlah_bayar, pb.status_pembayaran, t.kode_tagihan
+                FROM pembayaran pb
+                LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
+                LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
+                WHERE pb.id_siswa = :sid1 OR pd.id_siswa = :sid2
+                ORDER BY pb.id_pembayaran DESC
+                LIMIT 5
+            ");
+            $stmtPay->execute([':sid1' => $id_siswa, ':sid2' => $id_siswa]);
+            foreach ($stmtPay->fetchAll(PDO::FETCH_ASSOC) as $pb) {
+                $pid = (int)$pb['id_pembayaran'];
+                $st = $pb['status_pembayaran'];
+                $stSlug = strtolower($st);
+                $kodeT = !empty($pb['kode_tagihan']) ? " ({$pb['kode_tagihan']})" : '';
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'id_siswa'       => $id_siswa,
+                    'role_target'    => 'siswa_orang_tua',
+                    'kategori'       => 'pembayaran',
+                    'judul'          => "Status Pembayaran: {$st}",
+                    'pesan'          => "Pembayaran {$pb['jenis_pembayaran']}{$kodeT} sebesar " . format_rupiah($pb['jumlah_bayar']) . " saat ini berstatus {$st}.",
+                    'referensi_tipe' => 'pembayaran',
+                    'referensi_id'   => $pid,
+                    'event_key'      => "sync_siswa_pay_{$pid}_{$stSlug}_u{$user_id}",
+                    'link_tujuan'    => 'portal_siswa/dashboard_siswa.php?menu=pembayaran',
+                ]);
+            }
+
+            // 3. Informasi paket belajar yang diikuti
+            $stmtPak = $pdo->prepare("
+                SELECT pd.id_pendaftaran, pd.nomor_registrasi, pd.status_pendaftaran, pk.nama_paket, pk.jenjang, pk.durasi
+                FROM pendaftaran pd
+                INNER JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
+                WHERE pd.id_siswa = :sid
+                ORDER BY pd.id_pendaftaran DESC
+                LIMIT 2
+            ");
+            $stmtPak->execute([':sid' => $id_siswa]);
+            foreach ($stmtPak->fetchAll(PDO::FETCH_ASSOC) as $pk) {
+                $pdid = (int)$pk['id_pendaftaran'];
+                $stSlug = strtolower((string)$pk['status_pendaftaran']);
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'id_siswa'       => $id_siswa,
+                    'role_target'    => 'siswa_orang_tua',
+                    'kategori'       => 'paket',
+                    'judul'          => 'Informasi Paket Belajar',
+                    'pesan'          => "Anda terdaftar pada paket {$pk['nama_paket']} ({$pk['jenjang']}, durasi {$pk['durasi']}) dengan nomor registrasi {$pk['nomor_registrasi']} (Status: {$pk['status_pendaftaran']}).",
+                    'referensi_tipe' => 'pendaftaran',
+                    'referensi_id'   => $pdid,
+                    'event_key'      => "sync_siswa_paket_{$pdid}_{$stSlug}_u{$user_id}",
+                    'link_tujuan'    => 'portal_siswa/dashboard_siswa.php?menu=paket',
+                ]);
+            }
+
+            // 4. Jadwal belajar aktif siswa
+            $stmtJad = $pdo->prepare("
+                SELECT j.id_jadwal, j.hari, j.jam_mulai, j.jam_selesai, k.nama_kelas, t.nama_tutor, r.nama_ruangan
+                FROM anggota_kelas ak
+                INNER JOIN kelas k ON k.id_kelas = ak.id_kelas AND k.status_kelas = 'Aktif'
+                INNER JOIN jadwal j ON j.id_kelas = k.id_kelas AND j.status_jadwal = 'Aktif'
+                LEFT JOIN tutor t ON t.id_tutor = j.id_tutor
+                LEFT JOIN ruangan r ON r.id_ruangan = j.id_ruangan
+                WHERE ak.id_siswa = :sid
+                ORDER BY j.id_jadwal DESC
+                LIMIT 5
+            ");
+            $stmtJad->execute([':sid' => $id_siswa]);
+            foreach ($stmtJad->fetchAll(PDO::FETCH_ASSOC) as $jd) {
+                $jid = (int)$jd['id_jadwal'];
+                create_notification($pdo, [
+                    'id_user'        => $user_id,
+                    'id_siswa'       => $id_siswa,
+                    'role_target'    => 'siswa_orang_tua',
+                    'kategori'       => 'jadwal',
+                    'judul'          => 'Jadwal Belajar: ' . $jd['nama_kelas'],
+                    'pesan'          => "Kelas {$jd['nama_kelas']} berlangsung setiap {$jd['hari']} pukul " . substr((string)$jd['jam_mulai'], 0, 5) . "-" . substr((string)$jd['jam_selesai'], 0, 5) . " WITA bersama " . ($jd['nama_tutor'] ?? '-') . " di " . ($jd['nama_ruangan'] ?? '-') . ".",
+                    'referensi_tipe' => 'jadwal',
+                    'referensi_id'   => $jid,
+                    'event_key'      => "sync_siswa_jadwal_{$jid}_u{$user_id}",
+                    'link_tujuan'    => 'portal_siswa/dashboard_siswa.php?menu=jadwal',
+                ]);
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('sync_user_notifications error: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Bangun klausa WHERE kepemilikan notifikasi untuk pengguna aktif saja.
+ */
+function build_notification_owner_where($user_id, $role, $id_siswa, array &$params) {
+    $user_id = (int)$user_id;
+    $id_siswa = (int)($id_siswa ?? 0);
+    $normRole = rbac_normalize_role($role);
+    $params[':uid'] = $user_id;
+
+    if ($normRole === 'siswa_orang_tua' && $id_siswa > 0) {
+        $params[':sid'] = $id_siswa;
+        return "(n.id_user = :uid OR (n.id_user IS NULL AND n.id_siswa = :sid))";
+    }
+    return "n.id_user = :uid";
+}
+
+function get_unread_notification_count(PDO $pdo, $user_id, $role = null, $id_siswa = null) {
+    $user_id = (int)$user_id;
+    if ($user_id <= 0) {
+        return 0;
+    }
+    $role = $role ?? ($_SESSION['role'] ?? '');
+    $id_siswa = $id_siswa ?? ($_SESSION['id_siswa'] ?? 0);
+    $params = [];
+    $ownerWhere = build_notification_owner_where($user_id, $role, $id_siswa, $params);
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifikasi n WHERE {$ownerWhere} AND n.status_baca = 'Belum Dibaca'");
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn();
+}
+
+function get_user_notifications(PDO $pdo, $user_id, $role = null, $id_siswa = null, $limit = 10, $offset = 0, $filter = 'all') {
+    $user_id = (int)$user_id;
+    if ($user_id <= 0) {
+        return [];
+    }
+    $role = $role ?? ($_SESSION['role'] ?? '');
+    $id_siswa = $id_siswa ?? ($_SESSION['id_siswa'] ?? 0);
+    $params = [];
+    $ownerWhere = build_notification_owner_where($user_id, $role, $id_siswa, $params);
+
+    $statusClause = '';
+    if ($filter === 'unread') {
+        $statusClause = " AND n.status_baca = 'Belum Dibaca'";
+    } elseif ($filter === 'read') {
+        $statusClause = " AND n.status_baca = 'Sudah Dibaca'";
+    }
+
+    $limit = max(1, (int)$limit);
+    $offset = max(0, (int)$offset);
+
+    $stmt = $pdo->prepare("
+        SELECT n.*
+        FROM notifikasi n
+        WHERE {$ownerWhere} {$statusClause}
+        ORDER BY
+            CASE WHEN n.status_baca = 'Belum Dibaca' THEN 0 ELSE 1 END ASC,
+            n.created_at DESC,
+            n.id_notifikasi DESC
+        LIMIT {$limit} OFFSET {$offset}
+    ");
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function count_user_notifications(PDO $pdo, $user_id, $role = null, $id_siswa = null, $filter = 'all') {
+    $user_id = (int)$user_id;
+    if ($user_id <= 0) {
+        return 0;
+    }
+    $role = $role ?? ($_SESSION['role'] ?? '');
+    $id_siswa = $id_siswa ?? ($_SESSION['id_siswa'] ?? 0);
+    $params = [];
+    $ownerWhere = build_notification_owner_where($user_id, $role, $id_siswa, $params);
+
+    $statusClause = '';
+    if ($filter === 'unread') {
+        $statusClause = " AND n.status_baca = 'Belum Dibaca'";
+    } elseif ($filter === 'read') {
+        $statusClause = " AND n.status_baca = 'Sudah Dibaca'";
+    }
+
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifikasi n WHERE {$ownerWhere} {$statusClause}");
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn();
+}
+
+function mark_notification_read(PDO $pdo, $id_notifikasi, $user_id, $role = null, $id_siswa = null) {
+    $id_notifikasi = (int)$id_notifikasi;
+    $user_id = (int)$user_id;
+    if ($id_notifikasi <= 0 || $user_id <= 0) {
+        return false;
+    }
+    $role = $role ?? ($_SESSION['role'] ?? '');
+    $id_siswa = $id_siswa ?? ($_SESSION['id_siswa'] ?? 0);
+    $params = [':nid' => $id_notifikasi];
+    $ownerWhere = build_notification_owner_where($user_id, $role, $id_siswa, $params);
+
+    $stmt = $pdo->prepare("
+        UPDATE notifikasi n
+        SET n.status_baca = 'Sudah Dibaca',
+            n.read_at = COALESCE(n.read_at, NOW())
+        WHERE n.id_notifikasi = :nid
+          AND {$ownerWhere}
+    ");
+    $stmt->execute($params);
+    return $stmt->rowCount() > 0;
+}
+
+function mark_all_notifications_read(PDO $pdo, $user_id, $role = null, $id_siswa = null) {
+    $user_id = (int)$user_id;
+    if ($user_id <= 0) {
+        return 0;
+    }
+    $role = $role ?? ($_SESSION['role'] ?? '');
+    $id_siswa = $id_siswa ?? ($_SESSION['id_siswa'] ?? 0);
+    $params = [];
+    $ownerWhere = build_notification_owner_where($user_id, $role, $id_siswa, $params);
+
+    $stmt = $pdo->prepare("
+        UPDATE notifikasi n
+        SET n.status_baca = 'Sudah Dibaca',
+            n.read_at = COALESCE(n.read_at, NOW())
+        WHERE {$ownerWhere}
+          AND n.status_baca = 'Belum Dibaca'
+    ");
+    $stmt->execute($params);
+    return $stmt->rowCount();
 }
 
 /**

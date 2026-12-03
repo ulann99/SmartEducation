@@ -194,6 +194,19 @@ try {
         ':nominal' => $nominal,
         ':jatuh_tempo' => $jatuh_tempo
     ]);
+    $newTagId = (int)$pdo->lastInsertId();
+
+    notify_siswa(
+        $pdo,
+        (int)$daftar['id_siswa'],
+        'Tagihan Pembayaran Baru (' . $kode_tagihan . ')',
+        "Tagihan {$jenis_tagihan} periode {$periode_tagihan} sebesar " . format_rupiah($nominal) . " jatuh tempo " . format_tanggal($jatuh_tempo) . " telah diterbitkan.",
+        'pembayaran',
+        'tagihan',
+        $newTagId,
+        'tagihan_new_' . $newTagId,
+        'portal_siswa/dashboard_siswa.php?menu=tagihan'
+    );
 
     $pdo->commit();
     set_flash(

@@ -491,6 +491,18 @@ try {
         ':jatuh_tempo' => $tanggal_pendaftaran
     ]);
 
+    notify_role_users(
+        $pdo,
+        ['admin', 'superadmin'],
+        'pendaftaran',
+        'Pendaftaran Siswa Baru',
+        'Siswa baru ' . $nama_lengkap . ' (' . $nomor_registrasi . ') berhasil didaftarkan ke sistem.',
+        'pendaftaran',
+        $id_pendaftaran,
+        'reg_new_' . $id_pendaftaran,
+        'modules/pendaftaran/index.php'
+    );
+
     // ------------------------------------
     // 6. SIMPAN SEMUA PERUBAHAN
     // ------------------------------------

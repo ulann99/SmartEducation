@@ -15,16 +15,27 @@ $current_user = current_user();
 
 $nama_user = $current_user['nama_lengkap'] ?? 'Administrator';
 $role_user = $current_user['role'] ?? 'admin';
+$uid_user  = (int)($current_user['id'] ?? 0);
+$sid_user  = (int)($current_user['id_siswa'] ?? 0);
+$avatar_url = get_user_avatar_url($current_user['foto'] ?? null);
 
 $page_heading = $page_title ?? 'Dashboard';
 
-$inisial = strtoupper(substr(trim($nama_user), 0, 1));
+$inisial = strtoupper(substr(trim($nama_user), 0, 1)) ?: 'U';
 
 $is_siswa = in_array($role_user, ['siswa', 'siswa_orang_tua'], true);
 
 $label_role = ($role_user === 'superadmin')
     ? 'Super Admin'
     : (($role_user === 'admin') ? 'Admin' : 'Siswa');
+
+$unread_notif_count = 0;
+$navbar_notifs = [];
+if ($uid_user > 0 && isset($pdo)) {
+    sync_user_notifications($pdo, $uid_user, $role_user, $sid_user);
+    $unread_notif_count = get_unread_notification_count($pdo, $uid_user, $role_user, $sid_user);
+    $navbar_notifs = get_user_notifications($pdo, $uid_user, $role_user, $sid_user, 8, 0, 'all');
+}
 ?>
 
 <div class="app-main">
@@ -53,14 +64,110 @@ $label_role = ($role_user === 'superadmin')
         <div class="d-flex align-items-center gap-3">
 
             <!-- NOTIFIKASI -->
-            <a
-                href="#"
-                class="navbar-notification"
-                aria-label="Notifikasi"
-                title="Notifikasi"
-            >
-                <i class="bi bi-bell"></i>
-            </a>
+            <div class="dropdown">
+                <button
+                    type="button"
+                    class="navbar-notification position-relative border-0 bg-transparent"
+                    id="notifDropdownBtn"
+                    data-bs-toggle="dropdown"
+                    data-bs-auto-close="outside"
+                    aria-expanded="false"
+                    aria-label="Notifikasi"
+                    title="Notifikasi"
+                >
+                    <i class="bi bi-bell"></i>
+                    <span
+                        id="notifBadgeCount"
+                        class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger <?= $unread_notif_count > 0 ? '' : 'd-none'; ?>"
+                        style="font-size:10px;min-width:18px;"
+                    >
+                        <?= $unread_notif_count > 99 ? '99+' : $unread_notif_count; ?>
+                    </span>
+                </button>
+
+                <div
+                    class="dropdown-menu dropdown-menu-end shadow border-0 rounded-4 p-0 mt-2 notif-dropdown-panel"
+                    aria-labelledby="notifDropdownBtn"
+                >
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom" style="background:#98EDE1;border-radius:14px 14px 0 0;">
+                        <div>
+                            <strong style="color:#000000;font-size:13px;">Notifikasi</strong>
+                            <span id="notifHeaderUnread" class="badge bg-white text-dark ms-1" style="font-size:10px;">
+                                <?= $unread_notif_count; ?> Belum Dibaca
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            id="btnMarkAllNotifRead"
+                            class="btn btn-sm py-0 px-2 fw-semibold <?= $unread_notif_count > 0 ? '' : 'd-none'; ?>"
+                            style="background:#E8FDFF;color:#000000;font-size:11px;border-radius:6px;"
+                        >
+                            Tandai Semua Dibaca
+                        </button>
+                    </div>
+
+                    <div id="notifDropdownList" class="notif-scroll-list">
+                        <?php if (!empty($navbar_notifs)): ?>
+                            <?php foreach ($navbar_notifs as $nf): ?>
+                                <?php
+                                $isUnread = ($nf['status_baca'] === 'Belum Dibaca');
+                                $meta = notification_category_meta($nf['kategori'] ?? 'umum');
+                                $targetLink = !empty($nf['link_tujuan']) ? base_url($nf['link_tujuan']) : '';
+                                ?>
+                                <a
+                                    href="#"
+                                    class="dropdown-item notif-dropdown-item p-3 border-bottom <?= $isUnread ? 'notif-unread' : ''; ?>"
+                                    style="white-space:normal;<?= $isUnread ? 'background:#E8FDFF;' : 'background:#ffffff;'; ?>"
+                                    data-id="<?= (int)$nf['id_notifikasi']; ?>"
+                                    data-judul="<?= htmlspecialchars($nf['judul'], ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-pesan="<?= htmlspecialchars($nf['pesan'], ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-kategori="<?= htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-waktu="<?= htmlspecialchars(format_tanggal($nf['created_at']), ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-status="<?= htmlspecialchars($nf['status_baca'], ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-link="<?= htmlspecialchars($targetLink, ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-unread="<?= $isUnread ? '1' : '0'; ?>"
+                                >
+                                    <div class="d-flex align-items-start gap-2">
+                                        <span class="rounded-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width:32px;height:32px;background:#98EDE1;color:#000000;font-size:14px;">
+                                            <i class="bi <?= htmlspecialchars($meta['icon'], ENT_QUOTES, 'UTF-8'); ?>"></i>
+                                        </span>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                                                <span class="notif-item-title <?= $isUnread ? 'fw-bold' : 'fw-medium'; ?>" style="color:#000000;font-size:12px;">
+                                                    <?= htmlspecialchars($nf['judul'], ENT_QUOTES, 'UTF-8'); ?>
+                                                </span>
+                                                <?php if ($isUnread): ?>
+                                                    <span class="notif-unread-dot rounded-circle bg-danger flex-shrink-0" style="width:8px;height:8px;"></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <p class="mb-1 text-muted" style="font-size:11px;line-height:1.45;">
+                                                <?= htmlspecialchars(mb_strimwidth($nf['pesan'], 0, 88, '...'), ENT_QUOTES, 'UTF-8'); ?>
+                                            </p>
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <small class="text-muted" style="font-size:10px;"><?= format_tanggal($nf['created_at']); ?></small>
+                                                <span class="badge notif-item-status <?= $isUnread ? 'bg-danger' : 'bg-light text-muted border'; ?>" style="font-size:9px;">
+                                                    <?= htmlspecialchars($nf['status_baca'], ENT_QUOTES, 'UTF-8'); ?>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </a>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <div class="text-center py-4 px-3 text-muted small">
+                                <i class="bi bi-bell-slash d-block fs-4 mb-1"></i>
+                                Belum ada notifikasi saat ini.
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="p-2 text-center border-top bg-white" style="border-radius:0 0 14px 14px;">
+                        <a href="<?= base_url('modules/notifikasi/index.php'); ?>" class="text-decoration-none fw-semibold small" style="color:#287E72;">
+                            Lihat Semua Notifikasi <i class="bi bi-arrow-right ms-1"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
 
             <!-- PROFIL PENGGUNA -->
             <div class="dropdown">
@@ -73,9 +180,13 @@ $label_role = ($role_user === 'superadmin')
                     aria-expanded="false"
                 >
 
-                    <!-- INISIAL PROFIL -->
-                    <span class="user-initial">
-                        <?= htmlspecialchars($inisial, ENT_QUOTES, 'UTF-8'); ?>
+                    <!-- INISIAL / FOTO PROFIL -->
+                    <span class="user-initial" style="overflow:hidden;">
+                        <?php if ($avatar_url): ?>
+                            <img src="<?= htmlspecialchars($avatar_url, ENT_QUOTES, 'UTF-8'); ?>" alt="Foto" style="width:100%;height:100%;object-fit:cover;">
+                        <?php else: ?>
+                            <?= htmlspecialchars($inisial, ENT_QUOTES, 'UTF-8'); ?>
+                        <?php endif; ?>
                     </span>
 
                     <!-- INFORMASI PENGGUNA -->
@@ -240,6 +351,28 @@ $label_role = ($role_user === 'superadmin')
 
 .app-navbar .dropdown-item:hover {
     background: #E8FDFF;
+}
+
+.notif-dropdown-panel {
+    width: 360px !important;
+    max-width: 92vw !important;
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+.notif-scroll-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.notif-dropdown-item {
+    border-radius: 0 !important;
+    padding: 12px 14px !important;
+    transition: background .15s ease;
+}
+
+.notif-dropdown-item:hover {
+    background: #f2fbf9 !important;
 }
 
 /* RESPONSIVE */

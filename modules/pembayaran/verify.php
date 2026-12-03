@@ -161,6 +161,44 @@ try {
         ")->execute([':id_pendaftaran' => (int)$pembayaran['id_pendaftaran']]);
     }
 
+    // Kirim notifikasi status pembayaran ke siswa & admin/superadmin
+    $stmtInfoPay = $pdo->prepare("
+        SELECT COALESCE(pb.id_siswa, pd.id_siswa) AS id_siswa, pb.jumlah_bayar, s.nama_lengkap, t.kode_tagihan
+        FROM pembayaran pb
+        LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
+        LEFT JOIN siswa s ON s.id_siswa = COALESCE(pb.id_siswa, pd.id_siswa)
+        LEFT JOIN tagihan t ON t.id_tagihan = pb.id_tagihan
+        WHERE pb.id_pembayaran = :id
+        LIMIT 1
+    ");
+    $stmtInfoPay->execute([':id' => $id_pembayaran]);
+    $payInfo = $stmtInfoPay->fetch(PDO::FETCH_ASSOC);
+    if ($payInfo && !empty($payInfo['id_siswa'])) {
+        $kodeTag = !empty($payInfo['kode_tagihan']) ? " ({$payInfo['kode_tagihan']})" : '';
+        notify_siswa(
+            $pdo,
+            (int)$payInfo['id_siswa'],
+            'Status Pembayaran: ' . $status_pembayaran,
+            "Pembayaran {$pembayaran['jenis_pembayaran']}{$kodeTag} sebesar " . format_rupiah($payInfo['jumlah_bayar']) . " telah diverifikasi dengan status {$status_pembayaran}." . ($keterangan !== '' ? " Catatan: {$keterangan}" : ''),
+            'pembayaran',
+            'pembayaran',
+            (int)$id_pembayaran,
+            'pay_verify_res_' . $id_pembayaran . '_' . strtolower($status_pembayaran),
+            'portal_siswa/dashboard_siswa.php?menu=pembayaran'
+        );
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'pembayaran',
+            'Verifikasi Pembayaran: ' . $status_pembayaran,
+            "Pembayaran {$payInfo['nama_lengkap']}{$kodeTag} sebesar " . format_rupiah($payInfo['jumlah_bayar']) . " diverifikasi menjadi {$status_pembayaran}.",
+            'pembayaran',
+            (int)$id_pembayaran,
+            'adm_pay_verify_' . $id_pembayaran . '_' . strtolower($status_pembayaran),
+            'modules/pembayaran/index.php?tab=riwayat'
+        );
+    }
+
     $pdo->commit();
 
     set_flash(

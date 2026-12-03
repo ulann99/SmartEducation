@@ -571,12 +571,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':id_siswa' => $id_siswa
                 ]);
 
-                /* 6. NOTIFIKASI AWAL SISWA */
+                /* 6. NOTIFIKASI AWAL SISWA & ADMIN */
                 notify_siswa(
                     $pdo,
                     $id_siswa,
                     'Pendaftaran Berhasil Dikirim',
-                    'Pendaftaran paket ' . $paket_terpilih['nama_paket'] . ' (' . $paket_terpilih['jenjang'] . ' - ' . $jenis_program . ') untuk jadwal ' . $pilihan_hari . ' ' . $pilihan_jam . '-' . substr((string)$jadwal_terpilih['jam_selesai'], 0, 5) . ' WITA telah diterima dan menunggu verifikasi Admin.'
+                    'Pendaftaran paket ' . $paket_terpilih['nama_paket'] . ' (' . $paket_terpilih['jenjang'] . ' - ' . $jenis_program . ') untuk jadwal ' . $pilihan_hari . ' ' . $pilihan_jam . '-' . substr((string)$jadwal_terpilih['jam_selesai'], 0, 5) . ' WITA telah diterima dan menunggu verifikasi Admin.',
+                    'pendaftaran',
+                    'pendaftaran',
+                    (int)$id_pendaftaran,
+                    'reg_awal_' . $id_pendaftaran,
+                    'portal_siswa/dashboard_siswa.php?menu=paket'
+                );
+
+                notify_role_users(
+                    $pdo,
+                    ['admin', 'superadmin'],
+                    'pendaftaran',
+                    'Pendaftaran Siswa Baru',
+                    'Siswa baru ' . $nama . ' (' . $nomor_registrasi . ') mendaftar paket ' . $paket_terpilih['nama_paket'] . ' (' . $paket_terpilih['jenjang'] . ') dan menunggu verifikasi.',
+                    'pendaftaran',
+                    (int)$id_pendaftaran,
+                    'reg_new_' . $id_pendaftaran,
+                    'modules/pendaftaran/index.php'
                 );
 
                 /* SELESAI */

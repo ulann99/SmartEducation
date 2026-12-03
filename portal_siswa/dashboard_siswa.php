@@ -10,6 +10,8 @@ if (session_status() === PHP_SESSION_NONE) {
 
 define('BASEPATH', dirname(__DIR__));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/profile_helper.php';
+require_once BASEPATH . '/includes/paket_data_helper.php';
 
 require_login();
 
@@ -20,14 +22,27 @@ if (!in_array($role, ['siswa', 'siswa_orang_tua'], true)) {
     exit('Akses ditolak. Halaman ini khusus siswa/orang tua.');
 }
 
+$ownUserId = (int)($_SESSION['user_id'] ?? 0);
+$profileData = fetch_own_profile_data($pdo, $ownUserId);
+if (!$profileData) {
+    set_flash('danger', 'Data akun Anda tidak ditemukan.');
+    header('Location: ../modules/auth/login.php');
+    exit;
+}
+
 // DATA PENGGUNA
-$nama_pengguna = $_SESSION['nama_lengkap'] ?? 'Pengguna';
-$username      = $_SESSION['username'] ?? '-';
-$email         = $_SESSION['email'] ?? '-';
-$id_siswa      = (int)($_SESSION['id_siswa'] ?? 0);
+$nama_pengguna = $profileData['user']['nama_lengkap'] ?? ($_SESSION['nama_lengkap'] ?? 'Pengguna');
+$username      = $profileData['user']['username'] ?? ($_SESSION['username'] ?? '-');
+$email         = $profileData['user']['email'] ?? ($_SESSION['email'] ?? '-');
+$id_siswa      = (int)($profileData['user']['id_siswa'] ?? ($_SESSION['id_siswa'] ?? 0));
+$avatar_url_siswa = get_user_avatar_url($profileData['user']['foto'] ?? null);
 
 if (empty($_SESSION['csrf_portal_siswa'])) {
     $_SESSION['csrf_portal_siswa'] = bin2hex(random_bytes(32));
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['aksi'] ?? '', ['update_profil', 'ubah_password'], true)) {
+    handle_own_profile_post($pdo, $profileData['user'], 'csrf_portal_siswa', 'dashboard_siswa.php?menu=profil');
 }
 
 // =====================================================
@@ -140,6 +155,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'konfirm
         ");
         $stmtUpdTag->execute([':id_tagihan' => (int)$tagihanRow['id_tagihan']]);
 
+        $newPayId = (int)$pdo->lastInsertId();
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'verifikasi_pembayaran',
+            'Pembayaran Perlu Diverifikasi',
+            "{$nama_pengguna} mengonfirmasi pembayaran tagihan {$tagihanRow['kode_tagihan']} sebesar " . format_rupiah($tagihanRow['nominal']) . " ({$metode_post}) dan menunggu verifikasi.",
+            'pembayaran',
+            $newPayId,
+            'pay_verify_' . $newPayId,
+            'modules/pembayaran/index.php?tab=kelola'
+        );
+
         $pdo->commit();
         set_flash('success', 'Konfirmasi pembayaran untuk tagihan ' . $tagihanRow['kode_tagihan'] . ' berhasil dikirim dan menunggu verifikasi Admin.');
     } catch (Throwable $e) {
@@ -158,10 +186,12 @@ $page = $_GET['menu'] ?? 'dashboard';
 
 $allowed_pages = [
     'dashboard',
+    'paket',
     'jadwal',
     'tagihan',
     'pembayaran',
-    'profil'
+    'profil',
+    'notifikasi'
 ];
 
 if (!in_array($page, $allowed_pages, true)) {
@@ -200,10 +230,12 @@ $logout_url = $project_url . '/modules/auth/logout.php';
 
 $menu_titles = [
     'dashboard'  => 'Dashboard',
+    'paket'      => 'Paket Belajar',
     'jadwal'     => 'Informasi Jadwal',
     'tagihan'    => 'Tagihan & Pembayaran',
     'pembayaran' => 'Riwayat Pembayaran',
-    'profil'     => 'Profil Siswa'
+    'profil'     => 'Data Pribadi',
+    'notifikasi' => 'Semua Notifikasi'
 ];
 
 $page_title = $menu_titles[$page];
@@ -479,19 +511,38 @@ if ($id_siswa > 0) {
             }
         }
 
-        $stmtNotifSiswa = $pdo->prepare("
-            SELECT id_notifikasi, judul, pesan, status_baca, created_at
-            FROM notifikasi
-            WHERE id_siswa = :id_siswa
-            ORDER BY created_at DESC
-            LIMIT 5
-        ");
-        $stmtNotifSiswa->execute([':id_siswa' => $id_siswa]);
-        $daftar_notifikasi_siswa = $stmtNotifSiswa->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($_SESSION['csrf_notifikasi'])) {
+            $_SESSION['csrf_notifikasi'] = bin2hex(random_bytes(32));
+        }
     } catch (PDOException $e) {
         error_log('Portal siswa billing/notif: ' . $e->getMessage());
     }
 }
+
+sync_user_notifications($pdo, $ownUserId, $role, $id_siswa);
+$unread_notif_count = get_unread_notification_count($pdo, $ownUserId, $role, $id_siswa);
+$daftar_notifikasi_siswa = get_user_notifications($pdo, $ownUserId, $role, $id_siswa, 8, 0, 'all');
+
+$siswa_paket_overview = ['paket_diikuti' => [], 'riwayat_paket' => []];
+$paket_tersedia_list  = [];
+$jadwal_by_paket_siswa = [];
+if ($page === 'paket') {
+    $siswa_paket_overview = get_student_paket_overview($pdo, $id_siswa);
+    $paket_tersedia_list = $pdo->query("
+        SELECT *
+        FROM paket_belajar
+        ORDER BY FIELD(status, 'aktif', 'nonaktif'), FIELD(jenjang, 'TK', 'SD', 'SMP', 'SMA', 'Semua'), nama_paket ASC
+    ")->fetchAll(PDO::FETCH_ASSOC);
+    $jadwal_by_paket_siswa = get_jadwal_by_paket_map($pdo);
+}
+
+$notif_filter_page = trim((string)($_GET['status'] ?? 'all'));
+if (!in_array($notif_filter_page, ['all', 'unread', 'read'], true)) {
+    $notif_filter_page = 'all';
+}
+$notif_all_page_items = ($page === 'notifikasi')
+    ? get_user_notifications($pdo, $ownUserId, $role, $id_siswa, 30, 0, $notif_filter_page)
+    : [];
 
 ?>
 
@@ -1522,6 +1573,13 @@ if ($id_siswa > 0) {
         <span>Dashboard</span>
     </a>
 
+    <!-- PAKET BELAJAR -->
+    <a href="<?= e_siswa(siswa_url('paket')) ?>"
+       class="sidebar-link <?= $page === 'paket' ? 'active' : '' ?>">
+        <i class="bi bi-journal-bookmark"></i>
+        <span>Paket Belajar</span>
+    </a>
+
     <!-- INFORMASI JADWAL -->
     <a href="<?= e_siswa(siswa_url('jadwal')) ?>"
        class="sidebar-link <?= $page === 'jadwal' ? 'active' : '' ?>">
@@ -1547,6 +1605,12 @@ if ($id_siswa > 0) {
 
     <div class="sidebar-bottom">
         <div class="menu-label">AKUN</div>
+
+        <a href="<?= e_siswa(siswa_url('profil')) ?>"
+           class="sidebar-link <?= $page === 'profil' ? 'active' : '' ?>">
+            <i class="bi bi-person-circle"></i>
+            <span>Data Pribadi</span>
+        </a>
 
         <a
             href="#"
@@ -1588,18 +1652,141 @@ if ($id_siswa > 0) {
 
         <div class="topbar-user">
 
-            <i class="bi bi-bell notification"></i>
+            <!-- DROPDOWN NOTIFIKASI SISWA -->
+            <div class="dropdown">
+                <button
+                    type="button"
+                    class="btn border-0 bg-transparent position-relative p-2"
+                    id="notifDropdownBtn"
+                    data-bs-toggle="dropdown"
+                    data-bs-auto-close="outside"
+                    aria-expanded="false"
+                    aria-label="Notifikasi"
+                    title="Notifikasi"
+                    style="color:var(--accent);font-size:19px;"
+                >
+                    <i class="bi bi-bell"></i>
+                    <span
+                        id="notifBadgeCount"
+                        class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger <?= $unread_notif_count > 0 ? '' : 'd-none'; ?>"
+                        style="font-size:10px;min-width:18px;"
+                    >
+                        <?= $unread_notif_count > 99 ? '99+' : $unread_notif_count; ?>
+                    </span>
+                </button>
 
-            <div class="user-avatar">
-                <?= e_siswa(strtoupper(substr($nama_pengguna, 0, 1))) ?>
+                <div
+                    class="dropdown-menu dropdown-menu-end shadow border-0 rounded-4 p-0 mt-2"
+                    style="width:360px;max-width:92vw;overflow:hidden;"
+                    aria-labelledby="notifDropdownBtn"
+                >
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom" style="background:#98EDE1;">
+                        <div>
+                            <strong style="color:#000000;font-size:13px;">Notifikasi</strong>
+                            <span id="notifHeaderUnread" class="badge bg-white text-dark ms-1" style="font-size:10px;">
+                                <?= $unread_notif_count; ?> Belum Dibaca
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            id="btnMarkAllNotifRead"
+                            class="btn btn-sm py-0 px-2 fw-semibold <?= $unread_notif_count > 0 ? '' : 'd-none'; ?>"
+                            style="background:#E8FDFF;color:#000000;font-size:11px;border-radius:6px;"
+                        >
+                            Tandai Semua Dibaca
+                        </button>
+                    </div>
+
+                    <div id="notifDropdownList" style="max-height:360px;overflow-y:auto;">
+                        <?php if (!empty($daftar_notifikasi_siswa)): ?>
+                            <?php foreach ($daftar_notifikasi_siswa as $nf): ?>
+                                <?php
+                                $isUnread = ($nf['status_baca'] === 'Belum Dibaca');
+                                $meta = notification_category_meta($nf['kategori'] ?? 'umum');
+                                $targetLink = !empty($nf['link_tujuan']) ? ($project_url . '/' . ltrim($nf['link_tujuan'], '/')) : '';
+                                ?>
+                                <a
+                                    href="#"
+                                    class="dropdown-item notif-dropdown-item p-3 border-bottom <?= $isUnread ? 'notif-unread' : ''; ?>"
+                                    style="white-space:normal;<?= $isUnread ? 'background:#E8FDFF;' : 'background:#ffffff;'; ?>"
+                                    data-id="<?= (int)$nf['id_notifikasi']; ?>"
+                                    data-judul="<?= e_siswa($nf['judul']); ?>"
+                                    data-pesan="<?= e_siswa($nf['pesan']); ?>"
+                                    data-kategori="<?= e_siswa($meta['label']); ?>"
+                                    data-waktu="<?= e_siswa(format_tanggal($nf['created_at'])); ?>"
+                                    data-status="<?= e_siswa($nf['status_baca']); ?>"
+                                    data-link="<?= e_siswa($targetLink); ?>"
+                                    data-unread="<?= $isUnread ? '1' : '0'; ?>"
+                                >
+                                    <div class="d-flex align-items-start gap-2">
+                                        <span class="rounded-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width:32px;height:32px;background:#98EDE1;color:#000000;font-size:14px;">
+                                            <i class="bi <?= e_siswa($meta['icon']); ?>"></i>
+                                        </span>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                                                <span class="notif-item-title <?= $isUnread ? 'fw-bold' : 'fw-medium'; ?>" style="color:#000000;font-size:12px;">
+                                                    <?= e_siswa($nf['judul']); ?>
+                                                </span>
+                                                <?php if ($isUnread): ?>
+                                                    <span class="notif-unread-dot rounded-circle bg-danger flex-shrink-0" style="width:8px;height:8px;"></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <p class="mb-1 text-muted" style="font-size:11px;line-height:1.45;">
+                                                <?= e_siswa(mb_strimwidth($nf['pesan'], 0, 88, '...')); ?>
+                                            </p>
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <small class="text-muted" style="font-size:10px;"><?= e_siswa(format_tanggal($nf['created_at'])); ?></small>
+                                                <span class="badge notif-item-status <?= $isUnread ? 'bg-danger' : 'bg-light text-muted border'; ?>" style="font-size:9px;">
+                                                    <?= e_siswa($nf['status_baca']); ?>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </a>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <div class="text-center py-4 px-3 text-muted small">
+                                <i class="bi bi-bell-slash d-block fs-4 mb-1"></i>
+                                Belum ada notifikasi saat ini.
+                            </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="p-2 text-center border-top bg-white">
+                        <a href="<?= e_siswa(siswa_url('notifikasi')); ?>" class="text-decoration-none fw-semibold small" style="color:#287E72;">
+                            Lihat Semua Notifikasi <i class="bi bi-arrow-right ms-1"></i>
+                        </a>
+                    </div>
+                </div>
             </div>
 
-            <div class="user-info">
-                <strong><?= e_siswa($nama_pengguna) ?></strong>
-                <span>Siswa / Orang Tua</span>
-            </div>
+            <!-- DROPDOWN PROFIL SISWA -->
+            <div class="dropdown">
+                <button type="button" class="btn border-0 bg-transparent d-flex align-items-center gap-2 p-1" data-bs-toggle="dropdown" aria-expanded="false">
+                    <div class="user-avatar" style="overflow:hidden;">
+                        <?php if ($avatar_url_siswa): ?>
+                            <img src="<?= e_siswa($avatar_url_siswa) ?>" alt="Foto" style="width:100%;height:100%;object-fit:cover;">
+                        <?php else: ?>
+                            <?= e_siswa(strtoupper(substr($nama_pengguna, 0, 1))) ?>
+                        <?php endif; ?>
+                    </div>
 
-            <i class="bi bi-chevron-down small text-muted"></i>
+                    <div class="user-info text-start">
+                        <strong><?= e_siswa($nama_pengguna) ?></strong>
+                        <span>Siswa / Orang Tua</span>
+                    </div>
+
+                    <i class="bi bi-chevron-down small text-muted"></i>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3 mt-2">
+                    <li>
+                        <a class="dropdown-item py-2" href="<?= e_siswa(siswa_url('profil')) ?>">
+                            <i class="bi bi-person-circle me-2 text-success"></i>
+                            Data Pribadi
+                        </a>
+                    </li>
+                </ul>
+            </div>
 
         </div>
 
@@ -1838,8 +2025,9 @@ if ($id_siswa > 0) {
                         <i class="bi bi-bell"></i>
                         Pemberitahuan Terbaru
                     </h3>
+                    <a href="<?= e_siswa(siswa_url('notifikasi')) ?>" class="panel-badge text-decoration-none">Lihat Semua</a>
                 </div>
-                <?php foreach ($daftar_notifikasi_siswa as $ntf): ?>
+                <?php foreach (array_slice($daftar_notifikasi_siswa, 0, 5) as $ntf): ?>
                     <div class="profile-row align-items-start">
                         <div>
                             <strong style="display:block;text-align:left;"><?= e_siswa($ntf['judul'] ?? 'Notifikasi') ?></strong>
@@ -1850,6 +2038,242 @@ if ($id_siswa > 0) {
                 <?php endforeach; ?>
             </div>
             <?php endif; ?>
+
+
+        <?php elseif ($page === 'paket'): ?>
+
+            <div class="content-heading">
+                <h1>Paket Belajar</h1>
+                <p>
+                    Daftar paket belajar yang tersedia, detail fasilitas, paket yang sedang diikuti, serta riwayat paket Anda.
+                </p>
+            </div>
+
+            <!-- PAKET YANG SEDANG DIIKUTI -->
+            <div class="panel-card mb-4" style="color:#000000;">
+                <div class="panel-heading">
+                    <h3>
+                        <i class="bi bi-bookmark-star-fill"></i>
+                        Paket yang Sedang Diikuti
+                    </h3>
+                    <span class="panel-badge">
+                        <?= count($siswa_paket_overview['paket_diikuti']) ?> Paket
+                    </span>
+                </div>
+
+                <?php if (!empty($siswa_paket_overview['paket_diikuti'])): ?>
+                    <div class="row g-3">
+                        <?php foreach ($siswa_paket_overview['paket_diikuti'] as $pkIkut): ?>
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 h-100" style="background:#E8FDFF;border:1px solid #98EDE1;color:#000000;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="badge bg-white text-dark border"><?= e_siswa($pkIkut['nomor_registrasi']) ?></span>
+                                        <span class="badge <?= ($pkIkut['status_pendaftaran'] === 'Diterima') ? 'bg-success' : 'bg-warning text-dark' ?>">
+                                            <?= e_siswa($pkIkut['status_pendaftaran']) ?>
+                                        </span>
+                                    </div>
+                                    <h5 class="fw-bold mb-1" style="color:#000000;font-size:15px;"><?= e_siswa($pkIkut['nama_paket']) ?></h5>
+                                    <div class="small mb-2" style="color:#000000;">
+                                        <strong><?= format_rupiah($pkIkut['harga']) ?></strong> / <?= e_siswa($pkIkut['durasi'] ?: '1 Bulan') ?>
+                                        &bull; Jenjang <?= e_siswa($pkIkut['jenjang']) ?>
+                                        &bull; <?= e_siswa($pkIkut['jenis_program']) ?>
+                                    </div>
+                                    <div class="small mb-1">
+                                        <strong>Kelas:</strong> <?= e_siswa($pkIkut['nama_kelas'] ?? 'Menunggu penempatan kelas') ?>
+                                        <?php if (!empty($pkIkut['jadwal_hari'])): ?>
+                                            (<?= e_siswa($pkIkut['jadwal_hari'] . ' ' . substr((string)$pkIkut['jam_mulai'], 0, 5) . '-' . substr((string)$pkIkut['jam_selesai'], 0, 5)) ?> WITA)
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if (!empty($pkIkut['fasilitas'])): ?>
+                                        <div class="small mt-2 pt-2 border-top" style="border-color:rgba(0,0,0,.08) !important;">
+                                            <strong>Fasilitas:</strong> <?= e_siswa($pkIkut['fasilitas']) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <p class="text-muted mb-0">Belum ada paket belajar yang sedang diikuti saat ini.</p>
+                <?php endif; ?>
+            </div>
+
+            <!-- DAFTAR PAKET BELAJAR TERSEDIA -->
+            <div class="panel-card mb-4" style="color:#000000;">
+                <div class="panel-heading">
+                    <h3>
+                        <i class="bi bi-journals"></i>
+                        Daftar Paket Belajar Tersedia
+                    </h3>
+                    <span class="panel-badge"><?= count($paket_tersedia_list) ?> Paket</span>
+                </div>
+
+                <?php if (!empty($paket_tersedia_list)): ?>
+                    <div class="row g-3">
+                        <?php foreach ($paket_tersedia_list as $pk): ?>
+                            <?php
+                            $stAktif = strtolower(trim((string)($pk['status'] ?? ''))) === 'aktif';
+                            $durasiP = trim((string)($pk['durasi'] ?? '')) !== '' ? $pk['durasi'] : '1 Bulan';
+                            $fasilP  = trim((string)($pk['fasilitas'] ?? ''));
+                            $jadItems = $jadwal_by_paket_siswa[(int)$pk['id_paket']] ?? [];
+                            ?>
+                            <div class="col-md-6 col-xl-4">
+                                <div class="card h-100 border rounded-4 shadow-sm" style="border-color:#d8efea !important;color:#000000;">
+                                    <div class="card-body d-flex flex-column p-3">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <div>
+                                                <span class="badge bg-light text-dark border"><?= e_siswa($pk['kode_paket'] ?: ('P' . str_pad((string)$pk['id_paket'], 3, '0', STR_PAD_LEFT))) ?></span>
+                                                <span class="badge" style="background:#E8FDFF;color:#000000;border:1px solid #98EDE1;"><?= e_siswa($pk['jenjang']) ?></span>
+                                            </div>
+                                            <span class="badge <?= $stAktif ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' ?>">
+                                                <?= $stAktif ? 'Aktif' : 'Tidak Aktif' ?>
+                                            </span>
+                                        </div>
+
+                                        <h6 class="fw-bold mb-1" style="color:#000000;font-size:15px;"><?= e_siswa($pk['nama_paket']) ?></h6>
+                                        <div class="mb-2">
+                                            <strong style="font-size:17px;color:#000000;"><?= format_rupiah($pk['harga']) ?></strong>
+                                            <span class="text-muted small">/ <?= e_siswa($durasiP) ?></span>
+                                        </div>
+
+                                        <p class="small mb-2" style="color:#000000;line-height:1.55;">
+                                            <?= e_siswa($pk['deskripsi'] ?: 'Program bimbingan belajar intensif.') ?>
+                                        </p>
+
+                                        <div class="small p-2 rounded-3 mb-3 mt-auto" style="background:#E8FDFF;border:1px solid #cceee8;color:#000000;">
+                                            <strong>Fasilitas / Materi:</strong><br>
+                                            <?= e_siswa($fasilP !== '' ? mb_strimwidth($fasilP, 0, 100, '...') : 'Modul pembelajaran, latihan soal & pendampingan tutor.') ?>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm w-100 fw-semibold"
+                                            style="background:#98EDE1;color:#000000;border:1px solid #76d8ca;border-radius:9px;"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#modalSiswaDetailPaket<?= (int)$pk['id_paket'] ?>"
+                                        >
+                                            <i class="bi bi-eye me-1"></i>
+                                            Lihat Detail Paket
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- MODAL DETAIL PAKET SISWA -->
+                            <div class="modal fade" id="modalSiswaDetailPaket<?= (int)$pk['id_paket'] ?>" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered modal-lg">
+                                    <div class="modal-content border-0 shadow rounded-4" style="color:#000000;">
+                                        <div class="modal-header" style="background:#98EDE1;">
+                                            <h5 class="modal-title fw-bold" style="color:#000000;">
+                                                <i class="bi bi-journal-bookmark-fill me-2"></i>
+                                                Detail Paket: <?= e_siswa($pk['nama_paket']) ?>
+                                            </h5>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                        </div>
+                                        <div class="modal-body p-4">
+                                            <div class="row g-3 mb-3">
+                                                <div class="col-md-6">
+                                                    <div class="p-3 rounded-3" style="background:#E8FDFF;border:1px solid #cceee8;">
+                                                        <small class="text-muted d-block">Jenjang &amp; Program</small>
+                                                        <strong><?= e_siswa($pk['jenjang']) ?> &bull; <?= e_siswa(derive_program_by_paket($pk['nama_paket'])) ?></strong>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="p-3 rounded-3" style="background:#E8FDFF;border:1px solid #cceee8;">
+                                                        <small class="text-muted d-block">Harga &amp; Durasi</small>
+                                                        <strong><?= format_rupiah($pk['harga']) ?> / <?= e_siswa($durasiP) ?></strong>
+                                                        <span class="badge ms-2 <?= $stAktif ? 'bg-success' : 'bg-danger' ?>"><?= $stAktif ? 'Aktif' : 'Tidak Aktif' ?></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="mb-3">
+                                                <h6 class="fw-bold mb-1">Deskripsi Paket</h6>
+                                                <p class="small mb-0"><?= nl2br(e_siswa($pk['deskripsi'] ?: 'Program bimbingan belajar intensif.')) ?></p>
+                                            </div>
+                                            <div class="p-3 rounded-3 mb-3" style="background:#f8fcfb;border:1px solid #e2efec;">
+                                                <h6 class="fw-bold mb-1">Fasilitas &amp; Materi yang Diperoleh</h6>
+                                                <p class="small mb-0"><?= nl2br(e_siswa($fasilP !== '' ? $fasilP : 'Modul pembelajaran terstruktur, latihan soal, dan evaluasi berkala.')) ?></p>
+                                            </div>
+                                            <div>
+                                                <h6 class="fw-bold mb-2">Jadwal Kelas Tersedia</h6>
+                                                <?php if (!empty($jadItems)): ?>
+                                                    <ul class="list-group list-group-flush small">
+                                                        <?php foreach ($jadItems as $ji): ?>
+                                                            <li class="list-group-item px-0 d-flex justify-content-between">
+                                                                <span>
+                                                                    <strong><?= e_siswa($ji['nama_kelas']) ?></strong>
+                                                                    (<?= !empty($ji['hari']) ? e_siswa($ji['hari'] . ' ' . substr((string)$ji['jam_mulai'], 0, 5) . '-' . substr((string)$ji['jam_selesai'], 0, 5)) : 'Belum dijadwalkan' ?>)
+                                                                </span>
+                                                                <span class="text-muted"><?= e_siswa($ji['nama_tutor'] ?? '-') ?></span>
+                                                            </li>
+                                                        <?php endforeach; ?>
+                                                    </ul>
+                                                <?php else: ?>
+                                                    <p class="text-muted small mb-0">Belum ada kelas aktif untuk paket ini.</p>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
+                                        <div class="modal-footer border-top">
+                                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Tutup</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <p class="text-muted mb-0">Belum ada data paket belajar tersedia.</p>
+                <?php endif; ?>
+            </div>
+
+            <!-- RIWAYAT PAKET BELAJAR -->
+            <div class="panel-card" style="color:#000000;">
+                <div class="panel-heading">
+                    <h3>
+                        <i class="bi bi-clock-history"></i>
+                        Riwayat Paket Belajar
+                    </h3>
+                    <span class="panel-badge"><?= count($siswa_paket_overview['riwayat_paket']) ?> Riwayat</span>
+                </div>
+
+                <?php if (!empty($siswa_paket_overview['riwayat_paket'])): ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>No. Registrasi</th>
+                                    <th>Nama Paket</th>
+                                    <th>Durasi</th>
+                                    <th>Harga</th>
+                                    <th>Tanggal Daftar</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($siswa_paket_overview['riwayat_paket'] as $rw): ?>
+                                    <?php
+                                    $stRw = $rw['status_pendaftaran'] ?? 'Menunggu';
+                                    $clsRw = $stRw === 'Diterima' ? 'bg-success' : ($stRw === 'Menunggu' ? 'bg-warning text-dark' : 'bg-danger');
+                                    ?>
+                                    <tr>
+                                        <td><strong><?= e_siswa($rw['nomor_registrasi']) ?></strong></td>
+                                        <td>
+                                            <strong><?= e_siswa($rw['nama_paket']) ?></strong>
+                                            <small class="d-block text-muted"><?= e_siswa($rw['jenjang']) ?> &bull; <?= e_siswa($rw['jenis_program']) ?></small>
+                                        </td>
+                                        <td><?= e_siswa($rw['durasi'] ?: '1 Bulan') ?></td>
+                                        <td><?= format_rupiah($rw['harga']) ?></td>
+                                        <td><?= format_tanggal($rw['tanggal_pendaftaran']) ?></td>
+                                        <td><span class="badge <?= $clsRw ?>"><?= e_siswa($stRw) ?></span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php else: ?>
+                    <p class="text-muted mb-0">Belum ada riwayat paket belajar.</p>
+                <?php endif; ?>
+            </div>
 
 
         <?php elseif ($page === 'jadwal'): ?>
@@ -2688,432 +3112,86 @@ if ($id_siswa > 0) {
             <?php endif; ?>
 
 
-        <?php elseif ($page === 'profil'): ?>
+        <?php elseif ($page === 'notifikasi'): ?>
 
-            <div class="content-heading">
-                <h1>Profil Siswa</h1>
-                <p>
-                    Informasi lengkap data pribadi, orang tua/wali,
-                    akun, dan pendaftaran bimbingan belajar.
-                </p>
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4" style="color:#000000;">
+                <div>
+                    <h1 class="fw-bold mb-1" style="font-size:21px;color:#000000;">Semua Notifikasi</h1>
+                    <p class="text-muted mb-0" style="font-size:12px;">Pemberitahuan pembayaran, pengingat tagihan, jadwal belajar, dan informasi paket belajar Anda.</p>
+                </div>
+                <?php if ($unread_notif_count > 0): ?>
+                    <form method="POST" action="<?= e_siswa($project_url . '/modules/notifikasi/aksi.php') ?>">
+                        <input type="hidden" name="aksi" value="mark_all_read">
+                        <input type="hidden" name="csrf_token" value="<?= e_siswa($_SESSION['csrf_notifikasi']) ?>">
+                        <button type="submit" class="btn btn-sm fw-semibold px-3 py-2" style="background:#98EDE1;color:#000000;border:1px solid #76d8ca;border-radius:9px;">
+                            <i class="bi bi-check2-all me-1"></i>
+                            Tandai Semua Dibaca (<?= $unread_notif_count ?>)
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
 
-            <?php if (!empty($data_siswa_profil)): ?>
+            <div class="panel-card mb-3 py-2 px-3">
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="<?= e_siswa(siswa_url('notifikasi') . '&status=all') ?>" class="btn btn-sm <?= $notif_filter_page === 'all' ? 'fw-bold' : 'btn-light' ?>" style="<?= $notif_filter_page === 'all' ? 'background:#98EDE1;color:#000000;' : 'color:#000000;' ?>">Semua</a>
+                    <a href="<?= e_siswa(siswa_url('notifikasi') . '&status=unread') ?>" class="btn btn-sm <?= $notif_filter_page === 'unread' ? 'fw-bold' : 'btn-light' ?>" style="<?= $notif_filter_page === 'unread' ? 'background:#98EDE1;color:#000000;' : 'color:#000000;' ?>">Belum Dibaca (<?= $unread_notif_count ?>)</a>
+                    <a href="<?= e_siswa(siswa_url('notifikasi') . '&status=read') ?>" class="btn btn-sm <?= $notif_filter_page === 'read' ? 'fw-bold' : 'btn-light' ?>" style="<?= $notif_filter_page === 'read' ? 'background:#98EDE1;color:#000000;' : 'color:#000000;' ?>">Sudah Dibaca</a>
+                </div>
+            </div>
 
-                <!-- IDENTITAS SISWA -->
-
-                <div class="panel-card mb-3">
-
-                    <div class="d-flex align-items-center gap-3">
-
-                        <div class="user-avatar"
-                             style="width:65px;height:65px;font-size:24px;">
-                                                         <?= e_siswa(strtoupper(substr(
-                                (string)$nilai_profil(
-                                    $data_siswa_profil,
-                                    ['nama_lengkap', 'nama_siswa']
-                                ),
-                                0,
-                                1
-                            ))) ?>
-
-                        </div>
-
-                        <div>
-
-                            <h3 style="font-size:17px;font-weight:700;color:var(--dark);margin-bottom:5px;">
-                                <?= e_siswa($nilai_profil(
-                                    $data_siswa_profil,
-                                    ['nama_lengkap', 'nama_siswa']
-                                )) ?>
-                            </h3>
-
-                            <p class="text-muted mb-1" style="font-size:11px;">
-                                ID Siswa: <?= e_siswa($id_siswa) ?>
-                            </p>
-
+            <div class="panel-card p-0 overflow-hidden" style="color:#000000;">
+                <?php if (!empty($notif_all_page_items)): ?>
+                    <div class="list-group list-group-flush">
+                        <?php foreach ($notif_all_page_items as $nf): ?>
                             <?php
-                            $status_siswa_profil = $nilai_profil(
-                                $data_siswa_profil,
-                                ['status_siswa', 'status']
-                            );
+                            $isUnread = ($nf['status_baca'] === 'Belum Dibaca');
+                            $meta = notification_category_meta($nf['kategori'] ?? 'umum');
+                            $targetLink = !empty($nf['link_tujuan']) ? ($project_url . '/' . ltrim($nf['link_tujuan'], '/')) : '';
                             ?>
-
-                            <?php if ($status_siswa_profil !== '-'): ?>
-                                <span class="badge bg-success">
-                                    <?= e_siswa($status_siswa_profil) ?>
-                                </span>
-                            <?php endif; ?>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- DATA SISWA -->
-
-                <div class="panel-card mb-3">
-
-                    <div class="panel-heading">
-                        <h3>
-                            <i class="bi bi-person-vcard"></i>
-                            Data Siswa
-                        </h3>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nama Lengkap</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['nama_lengkap', 'nama_siswa']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Sekolah Asal</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['sekolah_asal']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Kelas</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['kelas']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Agama</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['agama']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Tempat Lahir</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['tempat_lahir']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Tanggal Lahir</span>
-                        <strong>
-                            <?php
-                            $tanggal_lahir_profil = $nilai_profil(
-                                $data_siswa_profil,
-                                ['tanggal_lahir']
-                            );
-
-                            echo $tanggal_lahir_profil !== '-'
-                                ? e_siswa(date(
-                                    'd-m-Y',
-                                    strtotime($tanggal_lahir_profil)
-                                ))
-                                : '-';
-                            ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nomor HP</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['no_hp', 'no_telepon', 'nomor_hp', 'no_hp_siswa']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nomor Rumah</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['no_rumah', 'nomor_rumah']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Alamat Rumah</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_siswa_profil,
-                                ['alamat_rumah', 'alamat']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                </div>
-
-
-                <!-- DATA ORANG TUA / WALI -->
-
-                <div class="panel-card mb-3">
-
-                    <div class="panel-heading">
-                        <h3>
-                            <i class="bi bi-people"></i>
-                            Data Orang Tua / Wali
-                        </h3>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nama Ayah</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['nama_ayah']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nama Ibu</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['nama_ibu']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nama Pemberi Informasi</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['nama_pemberi_informasi']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                                                <span>Nomor HP Ayah</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['no_hp_ayah', 'no_telepon_ayah']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Nomor HP Ibu</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['no_hp_ibu', 'no_telepon_ibu']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Alamat Orang Tua</span>
-                        <strong>
-                            <?= e_siswa($nilai_profil(
-                                $data_orang_tua_profil,
-                                ['alamat_rumah', 'alamat']
-                            )) ?>
-                        </strong>
-                    </div>
-
-                </div>
-
-
-                <!-- INFORMASI PENDAFTARAN -->
-
-                <div class="panel-card mb-3">
-
-                    <div class="panel-heading">
-                        <h3>
-                            <i class="bi bi-journal-bookmark"></i>
-                            Informasi Pendaftaran
-                        </h3>
-                    </div>
-
-                    <?php if ($pendaftaran_siswa): ?>
-
-                        <div class="profile-row">
-                            <span>Nomor Registrasi</span>
-                            <strong>
-                                <?= e_siswa(
-                                    $pendaftaran_siswa['nomor_registrasi']
-                                    ?? $pendaftaran_siswa['id_pendaftaran']
-                                    ?? '-'
-                                ) ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Paket Belajar</span>
-                            <strong>
-                                <?= e_siswa($pendaftaran_siswa['nama_paket'] ?? '-') ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Jenjang</span>
-                            <strong>
-                                <?= e_siswa($pendaftaran_siswa['jenjang'] ?? '-') ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Harga Paket</span>
-                            <strong>
-                                <?= isset($pendaftaran_siswa['harga'])
-                                    ? 'Rp ' . number_format(
-                                        (float)$pendaftaran_siswa['harga'],
-                                        0,
-                                        ',',
-                                        '.'
-                                    )
-                                    : '-' ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Jenis Program</span>
-                            <strong>
-                                <?= e_siswa($pendaftaran_siswa['jenis_program'] ?? '-') ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Pilihan Hari</span>
-                            <strong>
-                                <?= e_siswa($pendaftaran_siswa['pilihan_hari'] ?? '-') ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Pilihan Jam</span>
-                            <strong>
-                                <?php
-                                $jam_profil = $pendaftaran_siswa['pilihan_jam'] ?? '';
-
-                                echo $jam_profil
-                                    ? e_siswa(date('H:i', strtotime($jam_profil)))
-                                    : '-';
-                                ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Tanggal Pendaftaran</span>
-                            <strong>
-                                <?php
-                                $tanggal_daftar_profil =
-                                    $pendaftaran_siswa['tanggal_pendaftaran'] ?? '';
-
-                                echo $tanggal_daftar_profil
-                                    ? e_siswa(date(
-                                        'd-m-Y',
-                                        strtotime($tanggal_daftar_profil)
-                                    ))
-                                    : '-';
-                                ?>
-                            </strong>
-                        </div>
-
-                        <div class="profile-row">
-                            <span>Status Pendaftaran</span>
-                            <strong>
-                                <?= e_siswa($pendaftaran_siswa['status_pendaftaran'] ?? '-') ?>
-                            </strong>
-                        </div>
-
-                    <?php else: ?>
-
-                        <div class="empty-state">
-                            <div class="empty-state-icon">
-                                <i class="bi bi-journal-x"></i>
+                            <div class="list-group-item p-3 notif-page-item <?= $isUnread ? 'notif-page-unread' : '' ?>" data-id="<?= (int)$nf['id_notifikasi'] ?>" style="<?= $isUnread ? 'background:#E8FDFF;border-left:4px solid #287e72;' : 'background:#ffffff;' ?>">
+                                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-2">
+                                    <div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                            <span class="badge <?= e_siswa($meta['badge']) ?>"><?= e_siswa($meta['label']) ?></span>
+                                            <span class="badge notif-status-badge <?= $isUnread ? 'bg-danger' : 'bg-secondary-subtle text-dark border' ?>"><?= e_siswa($nf['status_baca']) ?></span>
+                                            <small class="text-muted"><?= e_siswa(format_tanggal($nf['created_at'])) ?></small>
+                                        </div>
+                                        <h6 class="mb-1 <?= $isUnread ? 'fw-bold' : 'fw-semibold' ?>" style="color:#000000;"><?= e_siswa($nf['judul']) ?></h6>
+                                        <p class="small mb-0" style="color:#000000;"><?= e_siswa($nf['pesan']) ?></p>
+                                    </div>
+                                    <div class="d-flex gap-2 flex-shrink-0">
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm fw-semibold btn-open-notif-detail"
+                                            style="background:#E8FDFF;color:#000000;border:1px solid #98EDE1;"
+                                            data-id="<?= (int)$nf['id_notifikasi'] ?>"
+                                            data-judul="<?= e_siswa($nf['judul']) ?>"
+                                            data-pesan="<?= e_siswa($nf['pesan']) ?>"
+                                            data-kategori="<?= e_siswa($meta['label']) ?>"
+                                            data-waktu="<?= e_siswa(format_tanggal($nf['created_at'])) ?>"
+                                            data-status="<?= e_siswa($nf['status_baca']) ?>"
+                                            data-link="<?= e_siswa($targetLink) ?>"
+                                            data-unread="<?= $isUnread ? '1' : '0' ?>"
+                                        >
+                                            <i class="bi bi-eye me-1"></i> Detail
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
-
-                            <h3>Belum Ada Data Pendaftaran</h3>
-
-                            <p>
-                                Informasi pendaftaran belum tersedia.
-                            </p>
-                        </div>
-
-                    <?php endif; ?>
-
-                </div>
-
-
-                <!-- INFORMASI AKUN -->
-
-                <div class="panel-card">
-
-                    <div class="panel-heading">
-                        <h3>
-                            <i class="bi bi-shield-lock"></i>
-                            Informasi Akun
-                        </h3>
+                        <?php endforeach; ?>
                     </div>
+                <?php else: ?>
+                    <div class="p-4 text-center text-muted small">Belum ada notifikasi pada kategori ini.</div>
+                <?php endif; ?>
+            </div>
 
-                    <div class="profile-row">
-                        <span>Username</span>
-                        <strong>
-                            <?= e_siswa($username) ?>
-                        </strong>
-                    </div>
+        <?php elseif ($page === 'profil'): ?>
 
-                    <div class="profile-row">
-                        <span>Email</span>
-                        <strong>
-                            <?= e_siswa($email ?: '-') ?>
-                        </strong>
-                    </div>
-
-                    <div class="profile-row">
-                        <span>Jenis Akun</span>
-                        <strong>Siswa / Orang Tua</strong>
-                    </div>
-
-                </div>
-
-            <?php else: ?>
-
-                <div class="panel-card">
-
-                    <div class="empty-state">
-
-                        <div class="empty-state-icon">
-                            <i class="bi bi-person-x"></i>
-                        </div>
-
-                        <h3>Data Siswa Tidak Ditemukan</h3>
-
-                        <p>
-                            Data siswa belum terhubung dengan akun                             yang sedang digunakan.
-                        </p>
-
-                    </div>
-
-                </div>
-
-            <?php endif; ?>
+            <?php
+            $profileActionUrl = 'dashboard_siswa.php?menu=profil';
+            $profileCsrfToken = $_SESSION['csrf_portal_siswa'];
+            require BASEPATH . '/includes/profile_view.php';
+            ?>
 
         <?php endif; ?>
 
@@ -3161,6 +3239,7 @@ if ($id_siswa > 0) {
 <!-- JAVASCRIPT -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<?php require_once BASEPATH . '/includes/notification_modal_js.php'; ?>
 
 <?php
 $flash_siswa = get_flash();

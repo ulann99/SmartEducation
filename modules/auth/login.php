@@ -57,12 +57,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     // SIMPAN DATA SESSION
                     $_SESSION["login"]        = true;
                     $_SESSION["user_id"]      = $user["id"];
+                    $_SESSION["kode_user"]    = $user["kode_user"] ?? "";
                     $_SESSION["username"]     = $user["username"];
                     $_SESSION["nama_lengkap"] = $user["nama_lengkap"];
                     $_SESSION["email"]        = $user["email"] ?? "";
+                    $_SESSION["no_telepon"]   = $user["no_telepon"] ?? "";
+                    $_SESSION["alamat"]       = $user["alamat"] ?? "";
                     $_SESSION["role"]         = $user["role"];
                     $_SESSION["id_siswa"]     = $user["id_siswa"] ?? null;
-                    $_SESSION["foto"]         = $user["foto"] ?? "default.png";
+                    $_SESSION["foto"]         = $user["foto"] ?: "default.png";
 
                     $role = strtolower(trim($user["role"]));
 

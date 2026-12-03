@@ -201,6 +201,32 @@ try {
         $stmtUpdDaftar->execute([':id_pendaftaran' => $id_pendaftaran]);
     }
 
+    $newPayId = (int)$pdo->lastInsertId();
+    notify_siswa(
+        $pdo,
+        $id_siswa,
+        'Informasi Pembayaran (' . $status_pembayaran . ')',
+        "Pembayaran {$jenis_pembayaran} untuk tagihan {$tagihan['kode_tagihan']} sebesar " . format_rupiah($tagihan['nominal']) . " ({$metode_pembayaran}) tercatat dengan status {$status_pembayaran}.",
+        'pembayaran',
+        'pembayaran',
+        $newPayId,
+        'pay_create_siswa_' . $newPayId,
+        'portal_siswa/dashboard_siswa.php?menu=pembayaran'
+    );
+    if ($status_pembayaran === 'Menunggu') {
+        notify_role_users(
+            $pdo,
+            ['admin', 'superadmin'],
+            'verifikasi_pembayaran',
+            'Pembayaran Perlu Diverifikasi',
+            "Transaksi pembayaran tagihan {$tagihan['kode_tagihan']} sebesar " . format_rupiah($tagihan['nominal']) . " menunggu verifikasi.",
+            'pembayaran',
+            $newPayId,
+            'pay_verify_' . $newPayId,
+            'modules/pembayaran/index.php?tab=kelola'
+        );
+    }
+
     $pdo->commit();
     set_flash('success', 'Data pembayaran untuk tagihan ' . $tagihan['kode_tagihan'] . ' berhasil dicatat.');
 

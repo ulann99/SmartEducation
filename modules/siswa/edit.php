@@ -449,7 +449,24 @@ try {
                 $pdo,
                 $id_siswa,
                 'Perubahan Paket Belajar',
-                'Paket belajar Anda telah diperbarui menjadi ' . $paketRow['nama_paket'] . ' (' . $jenis_program . ') dengan jadwal pilihan ' . $pilihan_hari . ' ' . substr($pilihan_jam, 0, 5) . ' WITA.'
+                'Paket belajar Anda telah diperbarui menjadi ' . $paketRow['nama_paket'] . ' (' . $jenis_program . ') dengan jadwal pilihan ' . $pilihan_hari . ' ' . substr($pilihan_jam, 0, 5) . ' WITA.',
+                'paket',
+                'pendaftaran',
+                (int)$id_pendaftaran,
+                'paket_ubah_' . $id_pendaftaran . '_' . $id_paket . '_' . date('YmdHi'),
+                'portal_siswa/dashboard_siswa.php?menu=paket'
+            );
+
+            notify_role_users(
+                $pdo,
+                ['admin', 'superadmin'],
+                'perubahan_data',
+                'Perubahan Data Paket Siswa',
+                'Paket belajar siswa ' . $nama_lengkap . ' diperbarui menjadi ' . $paketRow['nama_paket'] . '.',
+                'siswa',
+                (int)$id_siswa,
+                'adm_siswa_paket_' . $id_siswa . '_' . date('YmdHi'),
+                'modules/siswa/index.php'
             );
         }
 

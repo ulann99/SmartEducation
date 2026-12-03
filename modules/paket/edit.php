@@ -35,8 +35,10 @@ $id = filter_var($_POST['id_paket'] ?? null, FILTER_VALIDATE_INT);
 $nama_paket = trim($_POST['nama_paket'] ?? '');
 $jenjang = trim($_POST['jenjang'] ?? '');
 $harga = trim($_POST['harga'] ?? '');
+$durasi = trim($_POST['durasi'] ?? '1 Bulan');
 $status = strtolower(trim($_POST['status'] ?? ''));
 $deskripsi = trim($_POST['deskripsi'] ?? '');
+$fasilitas = trim($_POST['fasilitas'] ?? '');
 
 // Validasi jenjang sesuai enum database
 $jenjang_valid = ['TK', 'SD', 'SMP', 'SMA', 'Semua'];
@@ -48,6 +50,7 @@ if (
     $harga === '' ||
     !is_numeric($harga) ||
     (float) $harga <= 0 ||
+    $durasi === '' ||
     !in_array($status, ['aktif', 'nonaktif'], true)
 ) {
     set_flash('danger', 'Data paket tidak valid. Periksa kembali isian Anda.');
@@ -61,13 +64,18 @@ if (mb_strlen($nama_paket) > 100) {
     header('Location: ' . base_url('modules/paket/index.php'));
     exit;
 }
+if (mb_strlen($durasi) > 50) {
+    set_flash('danger', 'Durasi paket maksimal 50 karakter.');
+    header('Location: ' . base_url('modules/paket/index.php'));
+    exit;
+}
 
 try {
     $pdo->beginTransaction();
 
     // Periksa apakah paket tersedia
     $cek = $pdo->prepare("
-        SELECT id_paket, nama_paket, harga, status
+        SELECT id_paket, nama_paket, harga, durasi, status
         FROM paket_belajar
         WHERE id_paket = ?
         LIMIT 1
@@ -91,7 +99,9 @@ try {
             nama_paket = :nama,
             jenjang = :jenjang,
             harga = :harga,
+            durasi = :durasi,
             deskripsi = :deskripsi,
+            fasilitas = :fasilitas,
             status = :status
         WHERE id_paket = :id
     ");
@@ -100,7 +110,9 @@ try {
         ':nama' => $nama_paket,
         ':jenjang' => $jenjang,
         ':harga' => $harga,
+        ':durasi' => $durasi,
         ':deskripsi' => $deskripsi !== '' ? $deskripsi : null,
+        ':fasilitas' => $fasilitas !== '' ? $fasilitas : null,
         ':status' => $status,
         ':id' => $id
     ]);
@@ -145,6 +157,46 @@ try {
         $jmlKls = (int)$cekKelasAktif->fetchColumn();
         if ($jmlKls > 0) {
             $catatan[] = 'masih terdapat ' . $jmlKls . ' kelas aktif yang terhubung dengan paket ini';
+        }
+    }
+
+    notify_role_users(
+        $pdo,
+        ['admin', 'superadmin'],
+        'perubahan_data',
+        'Perubahan Data Paket Belajar',
+        "Paket belajar {$nama_paket} ({$jenjang}) diperbarui: " . format_rupiah($harga) . " / {$durasi}, status " . ($status === 'aktif' ? 'Aktif' : 'Tidak Aktif') . ".",
+        'paket_belajar',
+        (int)$id,
+        'adm_paket_edit_' . $id . '_' . date('YmdHi'),
+        'modules/paket/index.php'
+    );
+
+    if (
+        abs((float)$paketLama['harga'] - (float)$harga) > 0.01 ||
+        $paketLama['nama_paket'] !== $nama_paket ||
+        $paketLama['status'] !== $status ||
+        ($paketLama['durasi'] ?? '') !== $durasi
+    ) {
+        $stmtSiswaPaket = $pdo->prepare("
+            SELECT DISTINCT id_siswa
+            FROM pendaftaran
+            WHERE id_paket = ?
+              AND status_pendaftaran <> 'Ditolak'
+        ");
+        $stmtSiswaPaket->execute([$id]);
+        foreach ($stmtSiswaPaket->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+            notify_siswa(
+                $pdo,
+                (int)$sid,
+                'Pembaruan Informasi Paket Belajar',
+                "Paket {$nama_paket} telah diperbarui (" . format_rupiah($harga) . " / {$durasi}, status: " . ($status === 'aktif' ? 'Aktif' : 'Tidak Aktif') . ").",
+                'paket',
+                'paket_belajar',
+                (int)$id,
+                'siswa_paket_upd_' . $id . '_s' . (int)$sid . '_' . date('YmdHi'),
+                'portal_siswa/dashboard_siswa.php?menu=paket'
+            );
         }
     }
 
