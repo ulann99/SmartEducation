@@ -1066,9 +1066,9 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER -->
     <div class="tutor-heading">
         <div class="tutor-page-intro">
-            <span class="tutor-eyebrow">PENGELOLAAN AKADEMIK</span>
-            <h3>Data Tutor</h3>
-            <p>Kelola identitas pengajar, bidang keahlian, kontak, dan status tutor.</p>
+            <span class="tutor-eyebrow"></span>
+            <h3></h3>
+            <p></p>
         </div>
 
         <?php if ($can_manage_tutor): ?>

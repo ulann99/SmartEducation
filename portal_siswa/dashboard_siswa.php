@@ -37,13 +37,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'konfirm
     $csrf_post = $_POST['csrf_token'] ?? '';
     if (!is_string($csrf_post) || !hash_equals($_SESSION['csrf_portal_siswa'], $csrf_post)) {
         set_flash('danger', 'Permintaan tidak valid (CSRF token tidak cocok).');
-        header('Location: dashboard_siswa.php?menu=pembayaran');
+        header('Location: dashboard_siswa.php?menu=tagihan');
         exit;
     }
 
     if ($id_siswa <= 0) {
         set_flash('danger', 'Akun Anda belum terhubung dengan data siswa.');
-        header('Location: dashboard_siswa.php?menu=pembayaran');
+        header('Location: dashboard_siswa.php?menu=tagihan');
         exit;
     }
 
@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'konfirm
 
     if (!$id_tagihan_post || $id_tagihan_post <= 0 || !in_array($metode_post, ['Tunai', 'QRIS'], true)) {
         set_flash('danger', 'Data konfirmasi pembayaran tidak valid.');
-        header('Location: dashboard_siswa.php?menu=pembayaran');
+        header('Location: dashboard_siswa.php?menu=tagihan');
         exit;
     }
 
@@ -61,13 +61,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'konfirm
     if (isset($_FILES['bukti_pembayaran']) && $_FILES['bukti_pembayaran']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['bukti_pembayaran']['error'] !== UPLOAD_ERR_OK) {
             set_flash('danger', 'Upload bukti pembayaran gagal.');
-            header('Location: dashboard_siswa.php?menu=pembayaran');
+            header('Location: dashboard_siswa.php?menu=tagihan');
             exit;
         }
         $upload = upload_image($_FILES['bukti_pembayaran'], 'uploads');
         if (!$upload['success']) {
             set_flash('danger', $upload['message']);
-            header('Location: dashboard_siswa.php?menu=pembayaran');
+            header('Location: dashboard_siswa.php?menu=tagihan');
             exit;
         }
         $bukti_filename = $upload['filename'];
@@ -149,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'konfirm
         set_flash('danger', $e->getMessage());
     }
 
-    header('Location: dashboard_siswa.php?menu=pembayaran');
+    header('Location: dashboard_siswa.php?menu=tagihan');
     exit;
 }
 
@@ -159,6 +159,7 @@ $page = $_GET['menu'] ?? 'dashboard';
 $allowed_pages = [
     'dashboard',
     'jadwal',
+    'tagihan',
     'pembayaran',
     'profil'
 ];
@@ -200,6 +201,7 @@ $logout_url = $project_url . '/modules/auth/logout.php';
 $menu_titles = [
     'dashboard'  => 'Dashboard',
     'jadwal'     => 'Informasi Jadwal',
+    'tagihan'    => 'Tagihan & Pembayaran',
     'pembayaran' => 'Riwayat Pembayaran',
     'profil'     => 'Profil Siswa'
 ];
@@ -298,7 +300,7 @@ if ($id_siswa > 0) {
                 pb.jenjang,
                 t.nama_tutor,
                 r.nama_ruangan,
-                r.lokasi
+                                r.lokasi
             FROM anggota_kelas ak
             INNER JOIN kelas k
                 ON k.id_kelas = ak.id_kelas
@@ -998,6 +1000,406 @@ if ($id_siswa > 0) {
         .empty-state p {
             font-size: 11px;
             color: var(--muted);
+                    }
+
+        .brand-logo img {
+            width: 85%;
+            height: 85%;
+            object-fit: contain;
+        }
+
+        .brand h2 {
+            font-size: 17px;
+            font-weight: 800;
+            color: var(--dark);
+            margin-bottom: 5px;
+        }
+
+        .brand p {
+            font-size: 11px;
+            color: #386C65;
+            margin: 0;
+        }
+
+        .menu-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: #39756D;
+            letter-spacing: 1px;
+            margin: 0 0 12px 13px;
+        }
+
+        .sidebar-menu {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            gap: 13px;
+            min-height: 44px;
+            padding: 11px 14px;
+            border-radius: 11px;
+            color: #174C45;
+            font-size: 12px;
+            font-weight: 500;
+            transition: .2s ease;
+        }
+
+        .sidebar-link i {
+            font-size: 17px;
+            width: 20px;
+            text-align: center;
+        }
+
+        .sidebar-link:hover {
+            background: rgba(255,255,255,.45);
+            color: #155D53;
+        }
+
+        .sidebar-link.active {
+            background: var(--secondary);
+            color: #12665D;
+            font-weight: 600;
+        }
+
+        .sidebar-bottom {
+            margin-top: auto;
+            padding-top: 30px;
+        }
+
+        .logout-link {
+            color: #9B3939;
+        }
+
+        .logout-link:hover {
+            background: #FFECEC;
+            color: #9B3939;
+        }
+
+        /* MAIN */
+
+        .main-wrapper {
+            min-height: 100vh;
+            margin-left: var(--sidebar-width);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* NAVBAR */
+
+        .topbar {
+            min-height: 68px;
+            background: #FFFFFF;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 25px;
+            position: sticky;
+            top: 0;
+            z-index: 900;
+        }
+
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .page-name {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--dark);
+        }
+
+        .sidebar-toggle {
+            display: none;
+            border: 0;
+            background: transparent;
+            color: var(--dark);
+            font-size: 22px;
+        }
+
+        .topbar-user {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .notification {
+            color: var(--accent);
+            font-size: 19px;
+            margin-right: 18px;
+        }
+
+        .user-avatar {
+            width: 43px;
+            height: 43px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: var(--dark);
+            font-size: 16px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .user-info strong {
+            display: block;
+            font-size: 12px;
+            color: var(--dark);
+            font-weight: 700;
+        }
+
+        .user-info span {
+            font-size: 10px;
+            color: var(--muted);
+        }
+
+        /* CONTENT */
+
+        .content {
+            flex: 1;
+            padding: 25px 16px 28px;
+        }
+
+        .content-heading {
+            margin-bottom: 25px;
+        }
+
+        .content-heading h1 {
+            font-size: 21px;
+            font-weight: 800;
+            color: var(--dark);
+            margin-bottom: 5px;
+        }
+
+        .content-heading p {
+            color: var(--muted);
+            font-size: 12px;
+            margin: 0;
+        }
+
+        /* WELCOME */
+
+        .welcome-card {
+            background: linear-gradient(110deg,#DFFFF9,#E8FDFF);
+            border: 1px solid #D8F4EF;
+            border-radius: 16px;
+            padding: 25px 27px;
+            margin-bottom: 24px;
+        }
+
+        .welcome-card h2 {
+            font-size: 21px;
+            font-weight: 800;
+            color: var(--dark);
+            margin-bottom: 8px;
+        }
+
+        .welcome-card p {
+            font-size: 12px;
+            color: #597B74;
+            margin: 0;
+            line-height: 1.8;
+        }
+
+        /* SUMMARY */
+
+        .summary-card {
+            height: 100%;
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            box-shadow: 0 5px 16px rgba(30,80,70,.025);
+            transition: .2s;
+        }
+
+        .summary-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 22px rgba(30,80,70,.06);
+        }
+
+        .summary-icon {
+            width: 48px;
+            height: 48px;
+            flex-shrink: 0;
+            border-radius: 12px;
+            background: var(--secondary);
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+        }
+
+        .summary-info span {
+            display: block;
+            color: var(--muted);
+            font-size: 11px;
+            margin-bottom: 5px;
+        }
+
+        .summary-info strong {
+            font-size: 14px;
+            color: var(--dark);
+            font-weight: 700;
+        }
+
+        /* PANEL */
+
+        .panel-card {
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 23px;
+            height: 100%;
+            box-shadow: 0 5px 16px rgba(30,80,70,.025);
+        }
+
+        .panel-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .panel-heading h3 {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--dark);
+            margin: 0;
+        }
+
+        .panel-heading i {
+            color: var(--accent);
+            margin-right: 7px;
+        }
+
+        .panel-badge {
+            background: var(--secondary);
+            color: var(--accent);
+            font-size: 9px;
+            border-radius: 20px;
+            padding: 7px 12px;
+            white-space: nowrap;
+        }
+
+        /* QUICK MENU */
+
+        .quick-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+                        padding: 15px 0;
+            border-bottom: 1px solid #EDF3F1;
+            color: var(--dark);
+            transition: .2s;
+        }
+
+        .quick-link:last-child {
+            border-bottom: none;
+        }
+
+        .quick-link:hover {
+            color: var(--accent);
+        }
+
+        .quick-icon {
+            width: 40px;
+            height: 40px;
+            flex-shrink: 0;
+            border-radius: 11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--secondary);
+            color: var(--accent);
+            font-size: 18px;
+        }
+
+        .quick-text strong {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .quick-text span {
+            display: block;
+            color: var(--muted);
+            font-size: 10px;
+            margin-top: 3px;
+        }
+
+        .quick-arrow {
+            margin-left: auto;
+            color: #A3B5B0;
+        }
+
+        /* PROFILE */
+
+        .profile-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            padding: 13px 0;
+            border-bottom: 1px solid #EDF3F1;
+            font-size: 12px;
+        }
+
+        .profile-row:last-child {
+            border-bottom: 0;
+        }
+
+        .profile-row span:first-child {
+            color: var(--muted);
+        }
+
+        .profile-row strong {
+            color: var(--dark);
+            font-weight: 600;
+            text-align: right;
+        }
+
+        /* EMPTY STATE */
+
+        .empty-state {
+            text-align: center;
+            padding: 45px 20px;
+        }
+
+        .empty-state-icon {
+            width: 65px;
+            height: 65px;
+            border-radius: 18px;
+            background: var(--secondary);
+            color: var(--accent);
+            font-size: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 17px;
+        }
+
+        .empty-state h3 {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--dark);
+            margin-bottom: 8px;
+        }
+
+        .empty-state p {
+            font-size: 11px;
+            color: var(--muted);
             margin: 0;
         }
 
@@ -1098,7 +1500,7 @@ if ($id_siswa > 0) {
 <aside class="sidebar" id="sidebar">
 
     <div class="brand">
-        <div class="brand-logo">
+            <div class="brand-logo">
             <img
                 src="<?= e_siswa($project_url . '/assets/images/logo.png') ?>"
                 alt="Logo Smart Education"
@@ -1113,39 +1515,35 @@ if ($id_siswa > 0) {
 
     <nav class="sidebar-menu">
 
-        <a
-            href="<?= e_siswa(siswa_url('dashboard')) ?>"
-            class="sidebar-link <?= $page === 'dashboard' ? 'active' : '' ?>"
-        >
-            <i class="bi bi-house-door"></i>
-            <span>Dashboard</span>
-        </a>
+    <!-- DASHBOARD -->
+    <a href="<?= e_siswa(siswa_url('dashboard')) ?>"
+       class="sidebar-link <?= $page === 'dashboard' ? 'active' : '' ?>">
+        <i class="bi bi-house-door"></i>
+        <span>Dashboard</span>
+    </a>
 
-        <a
-            href="<?= e_siswa(siswa_url('jadwal')) ?>"
-            class="sidebar-link <?= $page === 'jadwal' ? 'active' : '' ?>"
-        >
-            <i class="bi bi-calendar-week"></i>
-            <span>Informasi Jadwal</span>
-        </a>
+    <!-- INFORMASI JADWAL -->
+    <a href="<?= e_siswa(siswa_url('jadwal')) ?>"
+       class="sidebar-link <?= $page === 'jadwal' ? 'active' : '' ?>">
+        <i class="bi bi-calendar-week"></i>
+        <span>Informasi Jadwal</span>
+    </a>
 
-        <a
-            href="<?= e_siswa(siswa_url('pembayaran')) ?>"
-            class="sidebar-link <?= $page === 'pembayaran' ? 'active' : '' ?>"
-        >
-            <i class="bi bi-wallet2"></i>
-            <span>Riwayat Pembayaran</span>
-        </a>
+    <!-- TAGIHAN -->
+    <a href="<?= e_siswa(siswa_url('tagihan')) ?>"
+       class="sidebar-link <?= $page === 'tagihan' ? 'active' : '' ?>">
+        <i class="bi bi-receipt"></i>
+        <span>Tagihan &amp; Pembayaran</span>
+    </a>
 
-        <a
-            href="<?= e_siswa(siswa_url('profil')) ?>"
-            class="sidebar-link <?= $page === 'profil' ? 'active' : '' ?>"
-        >
-            <i class="bi bi-person-vcard"></i>
-            <span>Profil Siswa</span>
-        </a>
+    <!-- RIWAYAT -->
+    <a href="<?= e_siswa(siswa_url('pembayaran')) ?>"
+       class="sidebar-link <?= $page === 'pembayaran' ? 'active' : '' ?>">
+        <i class="bi bi-wallet2"></i>
+        <span>Riwayat Pembayaran</span>
+    </a>
 
-    </nav>
+</nav>
 
     <div class="sidebar-bottom">
         <div class="menu-label">AKUN</div>
@@ -1228,21 +1626,19 @@ if ($id_siswa > 0) {
             <!-- Ringkasan Akademik & Keuangan Siswa -->
             <div class="row g-3 mb-4">
                 <div class="col-12 col-md-6 col-xl-3">
-                    <a href="<?= e_siswa(siswa_url('jadwal')) ?>">
-                        <div class="summary-card">
-                            <div class="summary-icon">
-                                <i class="bi bi-journal-bookmark-fill"></i>
-                            </div>
-                            <div class="summary-info">
-                                <span>Paket Belajar Aktif</span>
-                                <strong><?= e_siswa($pendaftaran_siswa['nama_paket'] ?? 'Belum ada paket') ?></strong>
-                            </div>
-                        </div>
-                    </a>
+                  <div class="summary-card">
+    <div class="summary-icon">
+        <i class="bi bi-journal-bookmark-fill"></i>
+    </div>
+    <div class="summary-info">
+        <span>Paket Belajar Aktif</span>
+        <strong><?= e_siswa($pendaftaran_siswa['nama_paket'] ?? 'Belum ada paket') ?></strong>
+    </div>
+</div>
                 </div>
 
                 <div class="col-12 col-md-6 col-xl-3">
-                    <a href="<?= e_siswa(siswa_url('pembayaran')) ?>">
+                    <a href="<?= e_siswa(siswa_url('tagihan')) ?>">
                         <div class="summary-card">
                             <div class="summary-icon">
                                 <i class="bi bi-receipt"></i>
@@ -1270,7 +1666,7 @@ if ($id_siswa > 0) {
                 </div>
 
                 <div class="col-12 col-md-6 col-xl-3">
-                    <a href="<?= e_siswa(siswa_url('pembayaran')) ?>">
+                    <a href="<?= e_siswa(siswa_url('tagihan')) ?>">
                         <div class="summary-card">
                             <div class="summary-icon" style="background:#FFF3E0;color:#E65100;">
                                 <i class="bi bi-exclamation-circle"></i>
@@ -1291,9 +1687,7 @@ if ($id_siswa > 0) {
                         <i class="bi bi-journal-bookmark-fill"></i>
                         Paket Belajar &amp; Kelas Diikuti
                     </h3>
-                    <a href="<?= e_siswa(siswa_url('profil')) ?>" class="small text-decoration-none fw-semibold">
-                        Profil Lengkap <i class="bi bi-arrow-up-right"></i>
-                    </a>
+
                 </div>
 
                 <?php if (!empty($pendaftaran_siswa)): ?>
@@ -1302,7 +1696,7 @@ if ($id_siswa > 0) {
                             <div class="profile-row">
                                 <span>Nama Siswa</span>
                                 <strong><?= e_siswa($nilai_profil($data_siswa_profil, ['nama_lengkap', 'nama_siswa'])) ?></strong>
-                            </div>
+                                                            </div>
                             <div class="profile-row">
                                 <span>Paket Belajar</span>
                                 <strong><?= e_siswa($pendaftaran_siswa['nama_paket'] ?? '-') ?> (<?= e_siswa($pendaftaran_siswa['jenjang'] ?? '-') ?>)</strong>
@@ -1345,9 +1739,7 @@ if ($id_siswa > 0) {
                         <i class="bi bi-calendar-week"></i>
                         Jadwal Belajar Mendatang
                     </h3>
-                    <a href="<?= e_siswa(siswa_url('jadwal')) ?>" class="small text-decoration-none fw-semibold">
-                        Lihat Semua <i class="bi bi-arrow-right"></i>
-                    </a>
+
                 </div>
 
                 <?php if (!empty($daftar_jadwal_siswa)): ?>
@@ -1395,9 +1787,7 @@ if ($id_siswa > 0) {
                         <i class="bi bi-wallet2"></i>
                         Riwayat Pembayaran Terbaru
                     </h3>
-                    <a href="<?= e_siswa(siswa_url('pembayaran')) ?>" class="small text-decoration-none fw-semibold">
-                        Tagihan &amp; Pembayaran <i class="bi bi-arrow-right"></i>
-                    </a>
+
                 </div>
 
                 <?php if (!empty($riwayat_pembayaran_siswa)): ?>
@@ -1461,37 +1851,6 @@ if ($id_siswa > 0) {
             </div>
             <?php endif; ?>
 
-            <!-- Informasi akun ditampilkan satu kali; tidak ada panel Akses Cepat duplikat -->
-            <div class="panel-card">
-                <div class="panel-heading">
-                    <h3>
-                        <i class="bi bi-person-circle"></i>
-                        Informasi Akun
-                    </h3>
-                </div>
-
-                <div class="profile-row">
-                    <span>Nama Lengkap</span>
-                    <strong><?= e_siswa($nama_pengguna) ?></strong>
-                </div>
-                <div class="profile-row">
-                    <span>Username</span>
-                    <strong><?= e_siswa($username) ?></strong>
-                </div>
-                <div class="profile-row">
-                    <span>Email</span>
-                    <strong><?= e_siswa($email) ?></strong>
-                </div>
-                <div class="profile-row">
-                    <span>ID Siswa</span>
-                    <strong><?= e_siswa($id_siswa ?: '-') ?></strong>
-                </div>
-                <div class="profile-row">
-                    <span>Jenis Akun</span>
-                    <strong>Siswa / Orang Tua</strong>
-                </div>
-            </div>
-
 
         <?php elseif ($page === 'jadwal'): ?>
 
@@ -1536,8 +1895,7 @@ if ($id_siswa > 0) {
 
                         <h3>Belum Ada Data Pendaftaran</h3>
 
-                        <p>
-                            Informasi jadwal akan muncul setelah
+                        <p>                            Informasi jadwal akan muncul setelah
                             data pendaftaran siswa tersedia.
                         </p>
 
@@ -1663,7 +2021,6 @@ if ($id_siswa > 0) {
 
                 <?php if ($program_normal === 'privat'): ?>
 
-                    <!-- PROGRAM PRIVAT -->
 
                     <div class="panel-card">
 
@@ -1736,9 +2093,7 @@ if ($id_siswa > 0) {
                         <?php endif; ?>
 
                     </div>
-
-
-                <?php elseif ($program_normal === 'reguler'): ?>
+                                    <?php elseif ($program_normal === 'reguler'): ?>
 
                     <!-- PROGRAM REGULER -->
 
@@ -1937,7 +2292,7 @@ if ($id_siswa > 0) {
 
                             <div class="empty-state-icon">
                                 <i class="bi bi-info-circle"></i>
-                            </div>
+                                                            </div>
 
                             <h3>Jenis Program Belum Dikenali</h3>
 
@@ -1955,15 +2310,17 @@ if ($id_siswa > 0) {
             <?php endif; ?>
 
 
-        <?php elseif ($page === 'pembayaran'): ?>
+   <?php elseif ($page === 'tagihan' || $page === 'pembayaran'): ?>
+    
 
             <?php
             $riwayat_pembayaran = $riwayat_pembayaran_siswa;
             $error_pembayaran = ($id_siswa <= 0) ? 'Akun ini belum terhubung dengan data siswa.' : '';
             ?>
+            <?php if ($page === 'tagihan'): ?>
 
             <div class="content-heading">
-                <h1>Tagihan &amp; Riwayat Pembayaran</h1>
+                <h1>Tagihan &amp; Pembayaran</h1>
                 <p>
                     Pantau daftar tagihan aktif, konfirmasi pembayaran, dan unduh bukti pembayaran Anda.
                 </p>
@@ -2079,6 +2436,15 @@ if ($id_siswa > 0) {
                 <?php endif; ?>
             </div>
 
+            <?php else: ?>
+
+<div class="content-heading">
+    <h1>Riwayat Pembayaran</h1>
+    <p>
+        Lihat transaksi pembayaran, status verifikasi, dan cetak kwitansi Anda.
+    </p>
+</div>
+
             <div class="panel-card">
 
                 <div class="panel-heading">
@@ -2137,7 +2503,7 @@ if ($id_siswa > 0) {
                                 <tr>
                                     <th>No.</th>
                                     <th>No. Pembayaran</th>
-                                    <th>Tagihan &amp; Jenis</th>
+                                                                        <th>Tagihan &amp; Jenis</th>
                                     <th>Paket</th>
                                     <th>Jumlah</th>
                                     <th>Tanggal</th>
@@ -2269,11 +2635,15 @@ if ($id_siswa > 0) {
 
             </div>
 
-            <!-- MODAL KONFIRMASI PEMBAYARAN TAGIHAN -->
-            <div class="modal fade" id="modalBayarTagihan" tabindex="-1" aria-hidden="true">
+           <?php endif; ?>
+
+<?php if ($page === 'tagihan'): ?>
+
+<!-- MODAL KONFIRMASI PEMBAYARAN TAGIHAN -->
+<div class="modal fade" id="modalBayarTagihan" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
                     <div class="modal-content border-0 shadow rounded-4">
-                        <form method="POST" action="dashboard_siswa.php?menu=pembayaran" enctype="multipart/form-data">
+                       <form method="POST" action="dashboard_siswa.php?menu=tagihan" enctype="multipart/form-data">
                             <input type="hidden" name="aksi" value="konfirmasi_pembayaran">
                             <input type="hidden" name="csrf_token" value="<?= e_siswa($_SESSION['csrf_portal_siswa']) ?>">
                             <input type="hidden" name="id_tagihan" id="bayar_id_tagihan" value="">
@@ -2315,6 +2685,7 @@ if ($id_siswa > 0) {
                     </div>
                 </div>
             </div>
+            <?php endif; ?>
 
 
         <?php elseif ($page === 'profil'): ?>
@@ -2337,8 +2708,7 @@ if ($id_siswa > 0) {
 
                         <div class="user-avatar"
                              style="width:65px;height:65px;font-size:24px;">
-
-                            <?= e_siswa(strtoupper(substr(
+                                                         <?= e_siswa(strtoupper(substr(
                                 (string)$nilai_profil(
                                     $data_siswa_profil,
                                     ['nama_lengkap', 'nama_siswa']
@@ -2537,7 +2907,7 @@ if ($id_siswa > 0) {
                     </div>
 
                     <div class="profile-row">
-                        <span>Nomor HP Ayah</span>
+                                                <span>Nomor HP Ayah</span>
                         <strong>
                             <?= e_siswa($nilai_profil(
                                 $data_orang_tua_profil,
@@ -2736,8 +3106,7 @@ if ($id_siswa > 0) {
                         <h3>Data Siswa Tidak Ditemukan</h3>
 
                         <p>
-                            Data siswa belum terhubung dengan akun
-                            yang sedang digunakan.
+                            Data siswa belum terhubung dengan akun                             yang sedang digunakan.
                         </p>
 
                     </div>

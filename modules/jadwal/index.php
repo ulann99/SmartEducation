@@ -440,12 +440,11 @@ require_once BASEPATH . '/includes/navbar.php';
 
     <div>
         <h1>
-            <i class="bi bi-cpu text-mint me-2"></i>
-            Penjadwalan Otomatis CSP &amp; Backtracking
+           
         </h1>
 
         <p>
-            Penyusunan jadwal kelas otomatis tanpa konflik tutor, ruangan, siswa, dan kapasitas berdasarkan paket belajar.
+        
         </p>
     </div>
 

@@ -106,13 +106,7 @@ $dash_url = ($role === 'superadmin')
             </a>
             <?php endif; ?>
 
-            <?php if (has_permission('pendaftaran', 'view')): ?>
-            <a href="<?= base_url('modules/pendaftaran/index.php') ?>"
-               class="sidebar-link <?= ($current_page === 'pendaftaran') ? 'active' : '' ?>">
-                <i class="bi bi-clipboard-check"></i>
-                <span>Data Pendaftaran</span>
-            </a>
-            <?php endif; ?>
+        
 
             <?php if (has_permission('paket', 'view')): ?>
             <a href="<?= base_url('modules/paket/index.php') ?>"

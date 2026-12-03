@@ -395,9 +395,9 @@ require_once BASEPATH . '/includes/navbar.php';
 
     <div class="kelas-page-heading">
         <div class="kelas-page-heading__text">
-            <span class="kelas-page-eyebrow">PENGELOLAAN AKADEMIK</span>
-            <h1 class="kelas-page-title">Data Kelas</h1>
-            <p class="kelas-page-description">Kelola kelas, tutor pengajar, ruangan, dan jumlah siswa.</p>
+            <span class="kelas-page-eyebrow"></span>
+            <h1 class="kelas-page-title"></h1>
+            <p class="kelas-page-description"></p>
         </div>
         <?php if ($can_manage_kelas): ?>
         <div class="kelas-toolbar">

@@ -595,7 +595,7 @@ require_once __DIR__ . "/includes/navbar.php";
     <!-- SAPAAN SINGKAT -->
     <section class="dashboard-intro">
         <div class="dashboard-intro-copy">
-            <p class="dashboard-eyebrow">Ringkasan aktivitas</p>
+            <p class="dashboard-eyebrow"></p>
             <h2>Selamat datang, <?= htmlspecialchars($nama, ENT_QUOTES, 'UTF-8'); ?>!</h2>
         </div>
     </section>
@@ -673,7 +673,6 @@ require_once __DIR__ . "/includes/navbar.php";
         <div class="dashboard-panel">
             <div class="dashboard-panel-header">
                 <h3 class="dashboard-panel-title"><i class="bi bi-pie-chart"></i> Segmentasi siswa</h3>
-                <a href="<?= base_url('modules/rfm/index.php'); ?>" class="dashboard-link">Lihat RFM <i class="bi bi-arrow-up-right"></i></a>
             </div>
 
             <?php if ($totalRFM > 0): ?>
@@ -706,7 +705,7 @@ require_once __DIR__ . "/includes/navbar.php";
     <section class="dashboard-panel dashboard-schedule">
         <div class="dashboard-panel-header">
             <h3 class="dashboard-panel-title"><i class="bi bi-calendar-week"></i> Jadwal kelas aktif</h3>
-            <a href="<?= base_url('modules/jadwal/informasi.php'); ?>" class="dashboard-link">Lihat semua jadwal <i class="bi bi-arrow-up-right"></i></a>
+           
         </div>
 
         <?php if (!empty($daftarJadwalOperasional)): ?>

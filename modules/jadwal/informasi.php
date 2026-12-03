@@ -293,12 +293,11 @@ require_once BASEPATH . '/includes/navbar.php';
     <div class="schedule-heading">
 
         <h2>
-            <i class="bi bi-calendar3 text-success me-2"></i>
-            Informasi Jadwal Belajar
+           
         </h2>
 
         <p>
-            Daftar jadwal kelas aktif resmi dari database beserta pemeriksaan konflik tutor, ruangan, siswa, dan kapasitas.
+           
         </p>
 
     </div>

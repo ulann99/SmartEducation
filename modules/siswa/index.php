@@ -2165,8 +2165,8 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 <div class="page-header siswa-page-header">
 
     <div class="siswa-page-intro">
-        <span class="siswa-page-eyebrow">PENGELOLAAN AKADEMIK</span>
-        <h1 class="siswa-page-title">Daftar Siswa</h1>
+        <span class="siswa-page-eyebrow"></span>
+        <h1 class="siswa-page-title"></h1>
     </div>
 
     <?php if ($can_manage_siswa): ?>
