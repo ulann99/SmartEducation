@@ -9,9 +9,41 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-require_once __DIR__ . "/../../config/koneksi.php";
+require_once __DIR__ . "/../../config/helper.php";
+
+if (!headers_sent()) {
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
+// Jika sudah login, arahkan langsung ke dashboard sesuai role
+if (is_logged_in()) {
+    $loggedRole = strtolower(trim((string)($_SESSION['role'] ?? '')));
+    if ($loggedRole === 'superadmin') {
+        header("Location: ../../dashboard_superadmin.php");
+        exit;
+    } elseif ($loggedRole === 'admin') {
+        header("Location: ../../dashboard.php");
+        exit;
+    } elseif (($loggedRole === 'siswa' || $loggedRole === 'siswa_orang_tua') && !empty($_SESSION['id_siswa'])) {
+        header("Location: ../../portal_siswa/dashboard_siswa.php");
+        exit;
+    }
+}
 
 $error = "";
+$success_msg = "";
+$flash_login = get_flash();
+if ($flash_login) {
+    if (($flash_login['type'] ?? '') === 'success') {
+        $success_msg = (string)($flash_login['message'] ?? '');
+    } else {
+        $error = (string)($flash_login['message'] ?? '');
+    }
+}
+if ($success_msg === "" && isset($_GET['daftar']) && $_GET['daftar'] === 'berhasil') {
+    $success_msg = "Pendaftaran berhasil! Silakan login menggunakan akun yang telah dibuat.";
+}
 
 // =====================================
 // PROSES LOGIN
@@ -28,18 +60,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     } else {
 
-        // Gunakan koneksi PDO dari koneksi.php (atau buat koneksi PDO langsung)
+        // Gunakan koneksi PDO terpusat dari config/database.php
         try {
-            $dsn = "mysql:host=127.0.0.1;port=3306;dbname=smart_education;charset=utf8mb4";
-            $options = [
-                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES   => false,
-            ];
-            $pdo_login = new PDO($dsn, 'root', '', $options);
-
             // Ambil user termasuk status akun
-            $stmt = $pdo_login->prepare(
+            $stmt = $pdo->prepare(
                 "SELECT * FROM users WHERE username = :username LIMIT 1"
             );
             $stmt->execute([':username' => $username]);
@@ -407,6 +431,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             font-size: 12px;
         }
 
+        .success-alert {
+            padding: 10px 13px;
+            margin-bottom: 13px;
+            border-radius: 9px;
+            background: #ECFEF5;
+            border: 1px solid #B7F0D4;
+            color: #166534;
+            font-size: 12px;
+        }
+
         /* DAFTAR AKUN */
 
         .register-text {
@@ -596,7 +630,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         </div>
 
-        <!-- PESAN ERROR -->
+        <!-- PESAN ERROR / SUKSES -->
+        <?php if ($success_msg !== ""): ?>
+
+            <div class="success-alert">
+                <i class="bi bi-check-circle me-1"></i>
+                <?= htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+
+        <?php endif; ?>
+
         <?php if ($error !== ""): ?>
 
             <div class="error">

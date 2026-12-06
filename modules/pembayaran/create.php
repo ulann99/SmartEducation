@@ -6,6 +6,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 require_permission('pembayaran', 'manage');
 
 $redirect = base_url('modules/pembayaran/index.php?tab=kelola');
@@ -33,7 +34,7 @@ $metode_pembayaran = trim($_POST['metode_pembayaran'] ?? 'Tunai');
 $status_pembayaran = trim($_POST['status_pembayaran'] ?? 'Menunggu');
 $keterangan = trim($_POST['keterangan'] ?? '');
 
-$metode_valid = ['Tunai', 'QRIS'];
+$metode_valid = ['Tunai', 'Transfer Bank', 'QRIS'];
 $status_valid = ['Menunggu', 'Berhasil', 'Ditolak'];
 
 $tanggal_obj = DateTime::createFromFormat('Y-m-d', $tanggal_bayar);
@@ -132,9 +133,14 @@ try {
     $id_pendaftaran = (int)$tagihan['id_pendaftaran'];
     $id_siswa = (int)$tagihan['id_siswa'];
     $jenis_pembayaran = $tagihan['jenis_tagihan'];
+    $kode_pembayaran = generate_entity_code($pdo, 'pembayaran');
+    $verifier_id = in_array($status_pembayaran, ['Berhasil', 'Ditolak'], true) ? ((int)($_SESSION['user_id'] ?? 0) ?: null) : null;
+    $verified_at = in_array($status_pembayaran, ['Berhasil', 'Ditolak'], true) ? date('Y-m-d H:i:s') : null;
+    $alasan_tolak = ($status_pembayaran === 'Ditolak' && $keterangan !== '') ? $keterangan : null;
 
     $stmt = $pdo->prepare("
         INSERT INTO pembayaran (
+            kode_pembayaran,
             id_tagihan,
             id_pendaftaran,
             id_siswa,
@@ -144,8 +150,12 @@ try {
             metode_pembayaran,
             bukti_pembayaran,
             status_pembayaran,
-            keterangan
+            keterangan,
+            alasan_penolakan,
+            verified_by,
+            verified_at
         ) VALUES (
+            :kode_pembayaran,
             :id_tagihan,
             :id_pendaftaran,
             :id_siswa,
@@ -155,21 +165,28 @@ try {
             :metode_pembayaran,
             :bukti_pembayaran,
             :status_pembayaran,
-            :keterangan
+            :keterangan,
+            :alasan_penolakan,
+            :verified_by,
+            :verified_at
         )
     ");
 
     $stmt->execute([
-        ':id_tagihan' => $id_tagihan,
-        ':id_pendaftaran' => $id_pendaftaran,
-        ':id_siswa' => $id_siswa,
-        ':jenis_pembayaran' => $jenis_pembayaran,
-        ':jumlah_bayar' => (float)$tagihan['nominal'],
-        ':tanggal_bayar' => $tanggal_bayar,
+        ':kode_pembayaran'   => $kode_pembayaran,
+        ':id_tagihan'        => $id_tagihan,
+        ':id_pendaftaran'    => $id_pendaftaran,
+        ':id_siswa'          => $id_siswa,
+        ':jenis_pembayaran'  => $jenis_pembayaran,
+        ':jumlah_bayar'      => (float)$tagihan['nominal'],
+        ':tanggal_bayar'     => $tanggal_bayar,
         ':metode_pembayaran' => $metode_pembayaran,
-        ':bukti_pembayaran' => $bukti_filename,
+        ':bukti_pembayaran'  => $bukti_filename,
         ':status_pembayaran' => $status_pembayaran,
-        ':keterangan' => $keterangan !== '' ? $keterangan : null
+        ':keterangan'        => $keterangan !== '' ? $keterangan : null,
+        ':alasan_penolakan'  => $alasan_tolak,
+        ':verified_by'       => $verifier_id,
+        ':verified_at'       => $verified_at
     ]);
 
     // Perbarui status tagihan sesuai status transaksi
@@ -228,6 +245,13 @@ try {
     }
 
     $pdo->commit();
+    if ($status_pembayaran === 'Berhasil') {
+        try {
+            recalculate_rfm($pdo, 'Semua Waktu');
+        } catch (Throwable $rfmEx) {
+            error_log('RFM auto-sync after payment create failed: ' . $rfmEx->getMessage());
+        }
+    }
     set_flash('success', 'Data pembayaran untuk tagihan ' . $tagihan['kode_tagihan'] . ' berhasil dicatat.');
 
 } catch (Throwable $e) {

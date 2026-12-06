@@ -76,6 +76,43 @@ try {
         exit;
     }
 
+    // Validasi kapasitas terhadap jumlah siswa pada kelas/jadwal yang memakai ruangan ini
+    $stmtMaxTerisi = $pdo->prepare("
+        SELECT k.nama_kelas, COUNT(ak.id_anggota) AS terisi
+        FROM kelas k
+        LEFT JOIN anggota_kelas ak ON ak.id_kelas = k.id_kelas
+        LEFT JOIN jadwal j ON j.id_kelas = k.id_kelas AND j.status_jadwal = 'Aktif'
+        WHERE (k.id_ruangan = :id1 OR j.id_ruangan = :id2)
+          AND k.status_kelas = 'Aktif'
+        GROUP BY k.id_kelas, k.nama_kelas
+        HAVING terisi > :kapasitas
+        LIMIT 1
+    ");
+    $stmtMaxTerisi->execute([
+        ':id1'       => $id,
+        ':id2'       => $id,
+        ':kapasitas' => $kapasitas,
+    ]);
+    if ($overRow = $stmtMaxTerisi->fetch(PDO::FETCH_ASSOC)) {
+        set_flash('danger', 'Kapasitas ruangan tidak boleh lebih kecil dari jumlah siswa aktif pada kelas ' . $overRow['nama_kelas'] . ' (' . (int)$overRow['terisi'] . ' siswa).');
+        header('Location: ' . base_url('modules/ruangan/index.php'));
+        exit;
+    }
+
+    // Cegah menonaktifkan ruangan yang masih dipakai pada jadwal aktif
+    if ($status !== 'Aktif') {
+        $stmtJadwalPakai = $pdo->prepare("
+            SELECT COUNT(*) FROM jadwal
+            WHERE id_ruangan = ? AND status_jadwal = 'Aktif'
+        ");
+        $stmtJadwalPakai->execute([$id]);
+        if ((int)$stmtJadwalPakai->fetchColumn() > 0) {
+            set_flash('danger', 'Ruangan tidak dapat dinonaktifkan karena masih digunakan pada jadwal aktif.');
+            header('Location: ' . base_url('modules/ruangan/index.php'));
+            exit;
+        }
+    }
+
     // UPDATE DATA
     $stmt = $pdo->prepare("
         UPDATE ruangan

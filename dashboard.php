@@ -564,8 +564,8 @@ require_once __DIR__ . "/includes/navbar.php";
 @media (min-width: 992px) {
     .app-wrapper {
         display: block !important;
-        width: 100vw !important;
-        max-width: 100vw !important;
+        width: 100% !important;
+        max-width: 100% !important;
         min-width: 0 !important;
     }
 
@@ -573,10 +573,10 @@ require_once __DIR__ . "/includes/navbar.php";
         display: flex !important;
         flex-direction: column !important;
         flex: none !important;
-        width: calc(100vw - var(--layout-sidebar-width, 260px)) !important;
+        width: calc(100% - var(--layout-sidebar-offset, 265px)) !important;
         max-width: none !important;
         min-width: 0 !important;
-        margin-left: var(--layout-sidebar-width, 260px) !important;
+        margin-left: var(--layout-sidebar-offset, 265px) !important;
     }
 
     .content-body,

@@ -2555,11 +2555,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         </li>
 
                         <li class="list-group-item d-flex justify-content-between gap-3">
-                            <span class="siswa-detail-label">Pemberi Informasi</span>
-                            <span class="siswa-detail-value"><?= siswa_e($s['nama_pemberi_informasi'] ?? '-'); ?></span>
-                        </li>
-
-                        <li class="list-group-item d-flex justify-content-between gap-3">
                             <span class="siswa-detail-label">No. HP Ayah</span>
                             <span class="siswa-detail-value"><?= siswa_e($s['no_hp_ayah'] ?? '-'); ?></span>
                         </li>
@@ -2866,17 +2861,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                     name="nama_ibu"
                                     class="form-control"
                                     value="<?= siswa_e($s['nama_ibu'] ?? ''); ?>"
-                                    required
-                                >
-                            </div>
-
-                            <div class="col-md-6">
-                                <label class="form-label">Nama Pemberi Informasi</label>
-                                <input
-                                    type="text"
-                                    name="nama_pemberi_informasi"
-                                    class="form-control"
-                                    value="<?= siswa_e($s['nama_pemberi_informasi'] ?? ''); ?>"
                                     required
                                 >
                             </div>
@@ -3489,16 +3473,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             <input
                                 type="text"
                                 name="nama_ibu"
-                                class="form-control"
-                                required
-                            >
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">Nama Pemberi Informasi</label>
-                            <input
-                                type="text"
-                                name="nama_pemberi_informasi"
                                 class="form-control"
                                 required
                             >

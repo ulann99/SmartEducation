@@ -19,9 +19,20 @@ $solver = new CSPSolver($pdo);
 $solver_result = null;
 $can_manage_jadwal = has_permission('penjadwalan', 'manage');
 
+if (empty($_SESSION['csrf_jadwal_csp'])) {
+    $_SESSION['csrf_jadwal_csp'] = bin2hex(random_bytes(32));
+}
+
 // Menjalankan algoritma CSP + Backtracking dan langsung menyimpan ke database (khusus role dengan izin manage)
 if (isset($_POST['run_solver'])) {
     require_permission('penjadwalan', 'manage');
+
+    $csrf_post = $_POST['csrf_token'] ?? '';
+    if (!is_string($csrf_post) || !hash_equals($_SESSION['csrf_jadwal_csp'], $csrf_post)) {
+        set_flash('danger', 'Permintaan tidak valid (CSRF token tidak cocok).');
+        header('Location: ' . base_url('modules/jadwal/index.php'));
+        exit;
+    }
 
     $start_time = microtime(true);
     $solver_result = $solver->solve();
@@ -456,6 +467,7 @@ require_once BASEPATH . '/includes/navbar.php';
           data-confirm-title="Konfirmasi Penjadwalan Otomatis"
           data-confirm-ok="Ya, Jalankan &amp; Simpan CSP"
           data-confirm-icon="question">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal_csp'], ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="run_solver" value="1">
         <button type="submit" class="btn btn-mint">
             <i class="bi bi-play-circle-fill"></i>
@@ -1094,6 +1106,8 @@ require_once BASEPATH . '/includes/navbar.php';
                   data-confirm-title="Konfirmasi Penjadwalan Otomatis"
                   data-confirm-ok="Ya, Jalankan CSP"
                   data-confirm-icon="question">
+
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal_csp'], ENT_QUOTES, 'UTF-8') ?>">
 
                 <button
                     type="submit"

@@ -129,8 +129,8 @@ $base_sql = "
         ON p.id_pendaftaran = pd.id_pendaftaran
     INNER JOIN siswa s
         ON pd.id_siswa = s.id_siswa
-    INNER JOIN paket_belajar pk
-        ON pd.id_paket = pk.id_paket
+    LEFT JOIN paket_belajar pk
+        ON COALESCE(tg.id_paket, pd.id_paket) = pk.id_paket
 ";
 
 /* Kelola: transaksi menunggu */
@@ -281,7 +281,7 @@ $pendaftaran_list = $pdo->query("
     FROM pendaftaran pd
     INNER JOIN siswa s
         ON pd.id_siswa = s.id_siswa
-    INNER JOIN paket_belajar pk
+    LEFT JOIN paket_belajar pk
         ON pd.id_paket = pk.id_paket
     WHERE pd.status_pendaftaran <> 'Ditolak'
     ORDER BY pd.id_pendaftaran DESC
@@ -1306,12 +1306,14 @@ require_once BASEPATH . '/includes/navbar.php';
                             <?php
                             $id = (int)$p['id_pembayaran'];
 
-                            $nomor_pembayaran = 'PAY-' . str_pad(
-                                $id,
-                                5,
-                                '0',
-                                STR_PAD_LEFT
-                            );
+                            $nomor_pembayaran = !empty($p['kode_pembayaran'])
+                                ? $p['kode_pembayaran']
+                                : ('PAY-' . str_pad(
+                                    $id,
+                                    5,
+                                    '0',
+                                    STR_PAD_LEFT
+                                ));
 
                             $file_bukti = !empty($p['bukti_pembayaran'])
                                 ? base_url(
@@ -1678,6 +1680,7 @@ require_once BASEPATH . '/includes/navbar.php';
                                     class="form-select"
                                     required>
                                 <option value="Tunai">Tunai</option>
+                                <option value="Transfer Bank">Transfer Bank</option>
                                 <option value="QRIS">QRIS</option>
                             </select>
                         </div>
@@ -1901,6 +1904,10 @@ require_once BASEPATH . '/includes/navbar.php';
                                         <option value="Tunai"
                                             <?= $p['metode_pembayaran'] === 'Tunai' ? 'selected' : '' ?>>
                                             Tunai
+                                        </option>
+                                        <option value="Transfer Bank"
+                                            <?= $p['metode_pembayaran'] === 'Transfer Bank' ? 'selected' : '' ?>>
+                                            Transfer Bank
                                         </option>
                                         <option value="QRIS"
                                             <?= $p['metode_pembayaran'] === 'QRIS' ? 'selected' : '' ?>>

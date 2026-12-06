@@ -120,6 +120,9 @@ try {
     if ($kapasitasRuang !== null && $kapasitasRuang < $jmlSiswa) {
         throw new Exception("Kapasitas ruangan ({$kapasitasRuang}) tidak mencukupi jumlah anggota kelas saat ini ({$jmlSiswa}).");
     }
+    if ($kapasitasRuang !== null && $max_siswa > $kapasitasRuang) {
+        throw new Exception("Maksimal siswa ({$max_siswa}) tidak boleh melebihi kapasitas ruangan ({$kapasitasRuang}).");
+    }
 
     // Periksa bentrok jika kelas memiliki jadwal aktif
     $stmtJadwalAktif = $pdo->prepare("SELECT id_jadwal, hari, jam_mulai, jam_selesai FROM jadwal WHERE id_kelas = ? AND status_jadwal = 'Aktif'");

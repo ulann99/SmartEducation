@@ -46,10 +46,12 @@ if ($uid_user > 0 && isset($pdo)) {
         <div class="d-flex align-items-center gap-3">
 
             <button
-                class="btn btn-outline-secondary d-lg-none"
+                class="btn btn-outline-secondary d-lg-none sidebar-hamburger-btn"
                 id="sidebarToggle"
                 type="button"
-                aria-label="Toggle Navigation"
+                aria-label="Buka Menu Navigasi"
+                aria-expanded="false"
+                aria-controls="appSidebar"
             >
                 <i class="bi bi-list fs-5"></i>
             </button>
@@ -216,7 +218,7 @@ if ($uid_user > 0 && isset($pdo)) {
                     aria-labelledby="userMenuDropdown"
                 >
 
-                    <!-- PROFIL AKUN ADMIN / SUPERADMIN -->
+                    <!-- DATA PRIBADI ADMIN / SUPERADMIN -->
                     <?php if ($role_user === 'admin' || $role_user === 'superadmin'): ?>
 
                         <li>
@@ -225,7 +227,7 @@ if ($uid_user > 0 && isset($pdo)) {
                                 href="<?= base_url('modules/users/profil.php'); ?>"
                             >
                                 <i class="bi bi-person-circle me-2 text-primary"></i>
-                                Profil Akun
+                                Data Pribadi
                             </a>
                         </li>
 
@@ -376,20 +378,38 @@ if ($uid_user > 0 && isset($pdo)) {
 }
 
 /* RESPONSIVE */
+.sidebar-hamburger-btn {
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
+    border-color: #d6e8e4 !important;
+    color: #000000 !important;
+    background: #ffffff;
+}
+
+.sidebar-hamburger-btn:hover {
+    background: #E8FDFF !important;
+    border-color: #98EDE1 !important;
+}
+
 @media (max-width: 575px) {
 
-    .user-profile-name {
-        font-size: 11px;
-    }
-
-    .user-profile-role {
-        font-size: 10px;
+    .user-profile-info {
+        display: none;
     }
 
     .user-initial {
         width: 34px;
         height: 34px;
         min-width: 34px;
+    }
+
+    .app-navbar .dropdown-menu {
+        max-width: calc(100vw - 24px);
     }
 }
 </style>

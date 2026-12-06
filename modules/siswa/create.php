@@ -79,10 +79,6 @@ $no_rumah      = trim($_POST['no_rumah'] ?? '');
 $nama_ayah = trim($_POST['nama_ayah'] ?? '');
 $nama_ibu = trim($_POST['nama_ibu'] ?? '');
 
-$nama_pemberi_informasi = trim(
-    $_POST['nama_pemberi_informasi'] ?? ''
-);
-
 $alamat_orang_tua = trim(
     $_POST['alamat_orang_tua'] ?? ''
 );
@@ -128,7 +124,6 @@ $required_fields = [
     $no_hp,
     $nama_ayah,
     $nama_ibu,
-    $nama_pemberi_informasi,
     $alamat_orang_tua,
     $no_hp_ayah,
     $no_hp_ibu,
@@ -310,8 +305,25 @@ try {
     }
 
     // ------------------------------------
-    // 2. SIMPAN DATA SISWA
+    // 2. CEK DUPLIKASI & SIMPAN DATA SISWA
     // ------------------------------------
+    $stmt_dup = $pdo->prepare("
+        SELECT id_siswa, kode_siswa
+        FROM siswa
+        WHERE LOWER(TRIM(nama_lengkap)) = LOWER(TRIM(:nama_lengkap))
+          AND tanggal_lahir = :tanggal_lahir
+        LIMIT 1
+    ");
+    $stmt_dup->execute([
+        ':nama_lengkap'  => $nama_lengkap,
+        ':tanggal_lahir' => $tanggal_lahir,
+    ]);
+    if ($dupSiswa = $stmt_dup->fetch(PDO::FETCH_ASSOC)) {
+        throw new RuntimeException(
+            'Data siswa sudah terdaftar sebelumnya (Kode: ' . $dupSiswa['kode_siswa'] . '). Gunakan menu Ubah Data jika ingin memperbarui.'
+        );
+    }
+
     $kode_siswa = generate_entity_code($pdo, 'siswa');
 
     $stmt_siswa = $pdo->prepare("
@@ -370,7 +382,6 @@ try {
             id_siswa,
             nama_ayah,
             nama_ibu,
-            nama_pemberi_informasi,
             alamat_rumah,
             no_hp_ayah,
             no_hp_ibu
@@ -378,7 +389,6 @@ try {
             :id_siswa,
             :nama_ayah,
             :nama_ibu,
-            :nama_pemberi_informasi,
             :alamat_rumah,
             :no_hp_ayah,
             :no_hp_ibu
@@ -389,7 +399,6 @@ try {
         ':id_siswa' => $id_siswa,
         ':nama_ayah' => $nama_ayah,
         ':nama_ibu' => $nama_ibu,
-        ':nama_pemberi_informasi' => $nama_pemberi_informasi,
         ':alamat_rumah' => $alamat_orang_tua,
         ':no_hp_ayah' => $no_hp_ayah,
         ':no_hp_ibu' => $no_hp_ibu
@@ -533,6 +542,8 @@ try {
 
     create_siswa_redirect(
         'danger',
-        'Data siswa gagal disimpan. Periksa kembali data dan koneksi database.'
+        $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Data siswa gagal disimpan. Periksa kembali data dan koneksi database.'
     );
 }

@@ -125,7 +125,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         /* DATA ORANG TUA */
         $nama_ayah = trim($_POST['nama_ayah'] ?? '');
         $nama_ibu = trim($_POST['nama_ibu'] ?? '');
-        $nama_pemberi = trim($_POST['nama_pemberi_informasi'] ?? '');
         $alamat_orang_tua = trim($_POST['alamat_orang_tua'] ?? '');
         $no_hp_ayah = trim($_POST['no_hp_ayah'] ?? '');
         $no_hp_ibu = trim($_POST['no_hp_ibu'] ?? '');
@@ -156,7 +155,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $no_hp,
             $nama_ayah,
             $nama_ibu,
-            $nama_pemberi,
             $alamat_orang_tua,
             $no_hp_ayah,
             $no_hp_ibu
@@ -225,7 +223,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 mb_strlen($no_rumah) > 20 ||
                 mb_strlen($nama_ayah) > 150 ||
                 mb_strlen($nama_ibu) > 150 ||
-                mb_strlen($nama_pemberi) > 150 ||
                 mb_strlen($no_hp_ayah) > 20 ||
                 mb_strlen($no_hp_ibu) > 20
             )
@@ -279,6 +276,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($cek->fetch(PDO::FETCH_ASSOC)) {
                 $pesan = 'Username atau email sudah digunakan.';
+            } else {
+                $cekSiswa = $pdo->prepare("
+                    SELECT id_siswa
+                    FROM siswa
+                    WHERE LOWER(TRIM(nama_lengkap)) = LOWER(TRIM(:nama))
+                      AND tanggal_lahir = :tanggal_lahir
+                    LIMIT 1
+                ");
+                $cekSiswa->execute([
+                    ':nama'          => $nama,
+                    ':tanggal_lahir' => $tanggal_lahir,
+                ]);
+                if ($cekSiswa->fetch(PDO::FETCH_ASSOC)) {
+                    $pesan = 'Data siswa dengan nama lengkap dan tanggal lahir tersebut sudah terdaftar di sistem.';
+                }
             }
         }
 
@@ -413,7 +425,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         id_siswa,
                         nama_ayah,
                         nama_ibu,
-                        nama_pemberi_informasi,
                         alamat_rumah,
                         no_hp_ayah,
                         no_hp_ibu
@@ -421,7 +432,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         :id_siswa,
                         :ayah,
                         :ibu,
-                        :pemberi,
                         :alamat,
                         :hp_ayah,
                         :hp_ibu
@@ -432,7 +442,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':id_siswa' => $id_siswa,
                     ':ayah' => $nama_ayah,
                     ':ibu' => $nama_ibu,
-                    ':pemberi' => $nama_pemberi,
                     ':alamat' => $alamat_orang_tua,
                     ':hp_ayah' => $no_hp_ayah,
                     ':hp_ibu' => $no_hp_ibu
@@ -1188,17 +1197,6 @@ $selectedJadwalId = (int)($old['id_jadwal'] ?? 0);
                            name="nama_ibu"
                            class="form-control"
                            value="<?= $oldVal('nama_ibu') ?>"
-                           required>
-                </div>
-
-                <div class="col-12">
-                    <label class="form-label">
-                        Nama Pemberi Informasi <span class="required">*</span>
-                    </label>
-                    <input type="text"
-                           name="nama_pemberi_informasi"
-                           class="form-control"
-                           value="<?= $oldVal('nama_pemberi_informasi') ?>"
                            required>
                 </div>
 

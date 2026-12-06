@@ -14,6 +14,10 @@ require_once BASEPATH . '/config/helper.php';
 
 require_permission('rfm', 'monitor');
 
+if (empty($_SESSION['csrf_rfm'])) {
+    $_SESSION['csrf_rfm'] = bin2hex(random_bytes(32));
+}
+
 $current_page = 'rfm';
 $page_title = 'Analisis RFM & Segmentasi Siswa';
 
@@ -1345,6 +1349,10 @@ $chart_values = array_values($segment_counts);
                 <form action="<?= base_url('modules/rfm/kirimpengingat.php') ?>"
                       method="POST"
                       id="formKonfirmasiPengingat">
+
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="<?= htmlspecialchars($_SESSION['csrf_rfm'], ENT_QUOTES, 'UTF-8') ?>">
 
                     <input type="hidden"
                            name="id_siswa"

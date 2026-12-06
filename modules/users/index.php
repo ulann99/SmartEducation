@@ -95,6 +95,7 @@ $totalSuperAdmin = (int)($jumlah['superadmin'] ?? 0);
 $totalAdmin = (int)($jumlah['admin'] ?? 0);
 $totalSiswa = (int)($jumlah['siswa'] ?? 0);
 
+$current_page = 'users';
 $page_title = 'Manajemen Pengguna';
 
 require_once $root . '/includes/header.php';
@@ -107,8 +108,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER HALAMAN -->
     <div class="users-heading">
         <div>
-            <h3></h3>
-            <p></p>
+            <h3>Manajemen Pengguna</h3>
+            <p>Kelola seluruh akun pengguna sistem Smart Education Parepare.</p>
         </div>
 
         <a href="<?= base_url('modules/users/tambah.php'); ?>"

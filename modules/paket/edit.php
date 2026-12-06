@@ -118,26 +118,8 @@ try {
     ]);
 
     $catatan = [];
-
-    // Sinkronkan tagihan bulanan yang belum dibayar jika harga atau nama paket berubah
-    if (abs((float)$paketLama['harga'] - (float)$harga) > 0.01 || $paketLama['nama_paket'] !== $nama_paket) {
-        $stmtSyncTag = $pdo->prepare("
-            UPDATE tagihan
-            SET nominal = :harga,
-                keterangan = CONCAT('Tagihan Bulanan (', periode_tagihan, ') - ', :nama_paket)
-            WHERE id_paket = :id_paket
-              AND jenis_tagihan = 'Bulanan'
-              AND status_tagihan = 'Belum Dibayar'
-        ");
-        $stmtSyncTag->execute([
-            ':harga'      => (float)$harga,
-            ':nama_paket' => $nama_paket,
-            ':id_paket'   => $id,
-        ]);
-        if ($stmtSyncTag->rowCount() > 0) {
-            $catatan[] = $stmtSyncTag->rowCount() . ' tagihan bulanan belum dibayar ikut disinkronkan';
-        }
-    }
+    // Catatan: Perubahan harga/nama paket tidak mengubah tagihan yang sudah dibuat sebelumnya
+    // agar histori nominal tagihan lama tetap konsisten.
 
     // Sinkronkan jenis_program pada pendaftaran jika sifat paket berubah
     $progBaru = derive_program_by_paket($nama_paket);

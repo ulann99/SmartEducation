@@ -249,9 +249,8 @@ $kodeUser   = !empty($u['kode_user']) ? $u['kode_user'] : ('U' . str_pad((string
                                 <i class="bi bi-people-fill me-1"></i> Data Orang Tua / Wali
                             </h6>
                             <div class="row g-2 small" style="color:#000000;">
-                                <div class="col-md-4"><strong>Ayah:</strong> <?= htmlspecialchars($linkedOrtu['nama_ayah'] ?? '-', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($linkedOrtu['no_hp_ayah'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>)</div>
-                                <div class="col-md-4"><strong>Ibu:</strong> <?= htmlspecialchars($linkedOrtu['nama_ibu'] ?? '-', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($linkedOrtu['no_hp_ibu'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>)</div>
-                                <div class="col-md-4"><strong>Pemberi Info:</strong> <?= htmlspecialchars($linkedOrtu['nama_pemberi_informasi'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="col-md-6"><strong>Ayah:</strong> <?= htmlspecialchars($linkedOrtu['nama_ayah'] ?? '-', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($linkedOrtu['no_hp_ayah'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>)</div>
+                                <div class="col-md-6"><strong>Ibu:</strong> <?= htmlspecialchars($linkedOrtu['nama_ibu'] ?? '-', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($linkedOrtu['no_hp_ibu'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>)</div>
                             </div>
                         </div>
                     <?php endif; ?>

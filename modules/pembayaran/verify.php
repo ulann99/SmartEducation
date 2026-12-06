@@ -6,6 +6,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 require_permission('pembayaran', 'manage');
 
 $redirect = base_url('modules/pembayaran/index.php?tab=kelola');
@@ -95,17 +96,25 @@ try {
         }
     }
 
+    $verifier_id = (int)($_SESSION['user_id'] ?? 0) ?: null;
+    $alasan_tolak = ($status_pembayaran === 'Ditolak' && $keterangan !== '') ? $keterangan : null;
+
     $stmt = $pdo->prepare("
         UPDATE pembayaran
         SET
             status_pembayaran = :status,
-            keterangan = :keterangan
+            keterangan = :keterangan,
+            alasan_penolakan = :alasan_penolakan,
+            verified_by = :verified_by,
+            verified_at = NOW()
         WHERE id_pembayaran = :id
     ");
 
     $stmt->execute([
         ':status' => $status_pembayaran,
         ':keterangan' => $keterangan !== '' ? $keterangan : null,
+        ':alasan_penolakan' => $alasan_tolak,
+        ':verified_by' => $verifier_id,
         ':id' => $id_pembayaran
     ]);
 
@@ -200,6 +209,14 @@ try {
     }
 
     $pdo->commit();
+
+    if ($status_pembayaran === 'Berhasil') {
+        try {
+            recalculate_rfm($pdo, 'Semua Waktu');
+        } catch (Throwable $rfmEx) {
+            error_log('RFM auto-sync after payment verify failed: ' . $rfmEx->getMessage());
+        }
+    }
 
     set_flash(
         'success',

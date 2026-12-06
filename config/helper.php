@@ -245,6 +245,12 @@ function upload_profile_photo($file, $old_foto = null, $max_size = 2097152) {
 
 function require_login() {
     global $pdo;
+    if (!headers_sent()) {
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Cache-Control: post-check=0, pre-check=0', false);
+        header('Pragma: no-cache');
+        header('Expires: 0');
+    }
     if (!is_logged_in()) {
         set_flash('danger', 'Silakan login terlebih dahulu untuk mengakses sistem.');
         header('Location: ' . base_url('modules/auth/login.php'));

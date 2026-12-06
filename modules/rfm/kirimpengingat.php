@@ -24,6 +24,17 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+$csrf_token = $_POST['csrf_token'] ?? '';
+if (
+    empty($_SESSION['csrf_rfm']) ||
+    !is_string($csrf_token) ||
+    !hash_equals($_SESSION['csrf_rfm'], $csrf_token)
+) {
+    set_flash('danger', 'Permintaan tidak valid (CSRF token tidak cocok).');
+    header('Location: ' . base_url('modules/rfm/index.php'));
+    exit;
+}
+
 // ========================================
 // 2. MENGAMBIL DATA DARI FORM
 // ========================================
@@ -190,28 +201,17 @@ try {
     // 8. MENYIMPAN NOTIFIKASI
     // ========================================
 
-    $stmt_insert = $pdo->prepare("
-        INSERT INTO notifikasi (
-            id_siswa,
-            judul,
-            pesan,
-            status_baca,
-            created_at
-        )
-        VALUES (
-            :id_siswa,
-            :judul,
-            :pesan,
-            'Belum Dibaca',
-            NOW()
-        )
-    ");
-
-    $stmt_insert->execute([
-        ':id_siswa' => $id_siswa,
-        ':judul' => $judul,
-        ':pesan' => $pesan
-    ]);
+    notify_siswa(
+        $pdo,
+        (int)$id_siswa,
+        $judul,
+        $pesan,
+        'pengingat_pembayaran',
+        'tagihan',
+        null,
+        'rfm_remind_' . $id_siswa . '_' . date('YmdHi'),
+        'portal_siswa/dashboard_siswa.php?menu=tagihan'
+    );
 
     // ========================================
     // 9. PESAN BERHASIL

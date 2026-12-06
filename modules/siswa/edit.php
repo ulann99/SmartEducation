@@ -72,9 +72,6 @@ $no_rumah = trim($_POST['no_rumah'] ?? '');
 
 $nama_ayah = trim($_POST['nama_ayah'] ?? '');
 $nama_ibu = trim($_POST['nama_ibu'] ?? '');
-$nama_pemberi_informasi = trim(
-    $_POST['nama_pemberi_informasi'] ?? ''
-);
 $alamat_orang_tua = trim($_POST['alamat_orang_tua'] ?? '');
 $no_hp_ayah = trim($_POST['no_hp_ayah'] ?? '');
 $no_hp_ibu = trim($_POST['no_hp_ibu'] ?? '');
@@ -109,7 +106,6 @@ $required_fields = [
     $no_hp,
     $nama_ayah,
     $nama_ibu,
-    $nama_pemberi_informasi,
     $alamat_orang_tua,
     $no_hp_ayah,
     $no_hp_ibu
@@ -217,7 +213,25 @@ try {
 
     $existingSiswa = $stmt_cek->fetch(PDO::FETCH_ASSOC);
     if (!$existingSiswa) {
-        throw new Exception('Data siswa tidak ditemukan.');
+        throw new RuntimeException('Data siswa tidak ditemukan.');
+    }
+
+    // Cegah duplikasi identitas siswa dengan siswa lain
+    $stmt_dup = $pdo->prepare("
+        SELECT id_siswa, kode_siswa
+        FROM siswa
+        WHERE LOWER(TRIM(nama_lengkap)) = LOWER(TRIM(:nama_lengkap))
+          AND tanggal_lahir = :tanggal_lahir
+          AND id_siswa <> :id_siswa
+        LIMIT 1
+    ");
+    $stmt_dup->execute([
+        ':nama_lengkap'  => $nama_lengkap,
+        ':tanggal_lahir' => $tanggal_lahir,
+        ':id_siswa'      => $id_siswa,
+    ]);
+    if ($dupSiswa = $stmt_dup->fetch(PDO::FETCH_ASSOC)) {
+        throw new RuntimeException('Data siswa dengan nama dan tanggal lahir tersebut sudah digunakan oleh siswa lain (' . $dupSiswa['kode_siswa'] . ').');
     }
 
     if ($jenjang_siswa === '') {
@@ -259,6 +273,21 @@ try {
         ':id_siswa' => $id_siswa
     ]);
 
+    // Sinkronkan identitas siswa pada akun user portal siswa terkait
+    $stmt_sync_user = $pdo->prepare("
+        UPDATE users SET
+            nama_lengkap = :nama_lengkap,
+            no_telepon = :no_telepon,
+            alamat = :alamat
+        WHERE id_siswa = :id_siswa
+    ");
+    $stmt_sync_user->execute([
+        ':nama_lengkap' => $nama_lengkap,
+        ':no_telepon'   => $no_hp,
+        ':alamat'       => $alamat_rumah,
+        ':id_siswa'     => $id_siswa,
+    ]);
+
     // Update data orang tua
     $stmt_cek_orang_tua = $pdo->prepare("
         SELECT id_orang_tua
@@ -279,7 +308,6 @@ try {
             UPDATE orang_tua SET
                 nama_ayah = :nama_ayah,
                 nama_ibu = :nama_ibu,
-                nama_pemberi_informasi = :nama_pemberi_informasi,
                 alamat_rumah = :alamat_rumah,
                 no_hp_ayah = :no_hp_ayah,
                 no_hp_ibu = :no_hp_ibu
@@ -293,7 +321,6 @@ try {
                 id_siswa,
                 nama_ayah,
                 nama_ibu,
-                nama_pemberi_informasi,
                 alamat_rumah,
                 no_hp_ayah,
                 no_hp_ibu
@@ -301,7 +328,6 @@ try {
                 :id_siswa,
                 :nama_ayah,
                 :nama_ibu,
-                :nama_pemberi_informasi,
                 :alamat_rumah,
                 :no_hp_ayah,
                 :no_hp_ibu
@@ -314,7 +340,6 @@ try {
         ':id_siswa' => $id_siswa,
         ':nama_ayah' => $nama_ayah,
         ':nama_ibu' => $nama_ibu,
-        ':nama_pemberi_informasi' => $nama_pemberi_informasi,
         ':alamat_rumah' => $alamat_orang_tua,
         ':no_hp_ayah' => $no_hp_ayah,
         ':no_hp_ibu' => $no_hp_ibu
@@ -322,7 +347,7 @@ try {
 
     // Periksa pendaftaran terbaru
     $stmt_pendaftaran = $pdo->prepare("
-        SELECT id_pendaftaran, id_paket
+        SELECT id_pendaftaran, id_paket, id_kelas, id_jadwal
         FROM pendaftaran
         WHERE id_siswa = :id_siswa
         ORDER BY id_pendaftaran DESC
@@ -351,16 +376,23 @@ try {
 
     $paketRow = $stmt_paket->fetch(PDO::FETCH_ASSOC);
     if (!$paketRow) {
-        throw new Exception(
+        throw new RuntimeException(
             'Paket belajar tidak ditemukan atau tidak aktif.'
         );
     }
 
     $jenis_program = derive_program_by_paket($paketRow['nama_paket']);
 
+    $id_kelas_pilih = $pendaftaran ? ($pendaftaran['id_kelas'] ? (int)$pendaftaran['id_kelas'] : null) : null;
+    $id_jadwal_save = $pendaftaran ? ($pendaftaran['id_jadwal'] ? (int)$pendaftaran['id_jadwal'] : null) : null;
+    if ($pendaftaran && (int)$pendaftaran['id_paket'] !== $id_paket) {
+        $id_kelas_pilih = null;
+        $id_jadwal_save = null;
+    }
+
     if ($id_jadwal_pilih && $id_jadwal_pilih > 0) {
         $stmt_j = $pdo->prepare("
-            SELECT j.hari, j.jam_mulai
+            SELECT j.id_jadwal, j.id_kelas, j.hari, j.jam_mulai
             FROM jadwal j
             INNER JOIN kelas k ON k.id_kelas = j.id_kelas
             WHERE j.id_jadwal = :id_jadwal
@@ -371,6 +403,8 @@ try {
         ");
         $stmt_j->execute([':id_jadwal' => $id_jadwal_pilih, ':id_paket' => $id_paket]);
         if ($jRow = $stmt_j->fetch(PDO::FETCH_ASSOC)) {
+            $id_kelas_pilih = (int)$jRow['id_kelas'];
+            $id_jadwal_save = (int)$jRow['id_jadwal'];
             $pilihan_hari = $jRow['hari'];
             $pilihan_jam = substr((string)$jRow['jam_mulai'], 0, 5);
         }
@@ -385,6 +419,8 @@ try {
         $stmt_update_pendaftaran = $pdo->prepare("
             UPDATE pendaftaran SET
                 id_paket = :id_paket,
+                id_kelas = :id_kelas,
+                id_jadwal = :id_jadwal,
                 tanggal_pendaftaran = :tanggal_pendaftaran,
                 jenis_program = :jenis_program,
                 pilihan_hari = :pilihan_hari,
@@ -394,6 +430,8 @@ try {
 
         $stmt_update_pendaftaran->execute([
             ':id_paket' => $id_paket,
+            ':id_kelas' => $id_kelas_pilih,
+            ':id_jadwal' => $id_jadwal_save,
             ':tanggal_pendaftaran' => $tanggal_pendaftaran !== ''
                 ? $tanggal_pendaftaran
                 : date('Y-m-d'),
@@ -480,6 +518,8 @@ try {
                 nomor_registrasi,
                 id_siswa,
                 id_paket,
+                id_kelas,
+                id_jadwal,
                 periode,
                 tanggal_pendaftaran,
                 jenis_program,
@@ -492,6 +532,8 @@ try {
                 :nomor_registrasi,
                 :id_siswa,
                 :id_paket,
+                :id_kelas,
+                :id_jadwal,
                 :periode,
                 :tanggal_pendaftaran,
                 :jenis_program,
@@ -508,11 +550,47 @@ try {
             ':nomor_registrasi' => $nomor_registrasi,
             ':id_siswa' => $id_siswa,
             ':id_paket' => $id_paket,
+            ':id_kelas' => $id_kelas_pilih,
+            ':id_jadwal' => $id_jadwal_save,
             ':periode' => substr($tglBuat, 0, 7) ?: date('Y-m'),
             ':tanggal_pendaftaran' => $tglBuat,
             ':jenis_program' => $jenis_program,
             ':pilihan_hari' => $pilihan_hari,
             ':pilihan_jam' => $pilihan_jam
+        ]);
+
+        $id_pendaftaran_baru = (int)$pdo->lastInsertId();
+        $kode_tagihan_baru = 'INV-REG-' . str_pad((string)$id_pendaftaran_baru, 4, '0', STR_PAD_LEFT);
+        $pdo->prepare("
+            INSERT INTO tagihan (
+                kode_tagihan,
+                id_siswa,
+                id_pendaftaran,
+                id_paket,
+                jenis_tagihan,
+                periode_tagihan,
+                nominal,
+                jatuh_tempo,
+                status_tagihan,
+                keterangan
+            ) VALUES (
+                :kode_tagihan,
+                :id_siswa,
+                :id_pendaftaran,
+                :id_paket,
+                'Pendaftaran',
+                'Pendaftaran',
+                220000,
+                :jatuh_tempo,
+                'Belum Dibayar',
+                'Tagihan Pendaftaran Awal Siswa Baru'
+            )
+        ")->execute([
+            ':kode_tagihan'   => $kode_tagihan_baru,
+            ':id_siswa'       => $id_siswa,
+            ':id_pendaftaran' => $id_pendaftaran_baru,
+            ':id_paket'       => $id_paket,
+            ':jatuh_tempo'    => $tglBuat,
         ]);
     }
 
@@ -535,6 +613,8 @@ try {
 
     edit_siswa_redirect(
         'danger',
-        'Data siswa gagal diperbarui. Periksa kembali data yang dimasukkan.'
+        $e instanceof RuntimeException
+            ? $e->getMessage()
+            : 'Data siswa gagal diperbarui. Periksa kembali data yang dimasukkan.'
     );
 }

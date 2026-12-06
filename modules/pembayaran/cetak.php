@@ -46,7 +46,7 @@ try {
             ON pd.id_siswa = s.id_siswa
 
         LEFT JOIN paket_belajar pk
-            ON pd.id_paket = pk.id_paket
+            ON COALESCE(t.id_paket, pd.id_paket) = pk.id_paket
 
         WHERE p.id_pembayaran = :id
         LIMIT 1
@@ -78,18 +78,19 @@ if (
 // Informasi instansi
 $setting = get_setting();
 
-// Kontak Smart Education
-// Nomor telepon ini masih nomor contoh.
-$kontak_telepon = '0812-3456-7890';
-$kontak_email = 'smarteducationparepare@gmail.com';
+// Kontak Smart Education dari tabel pengaturan
+$kontak_telepon = !empty($setting['telepon']) ? $setting['telepon'] : '-';
+$kontak_email = !empty($setting['email']) ? $setting['email'] : '-';
 
 // Nomor bukti pembayaran
-$nomor_bukti = 'PAY-' . str_pad(
-    $data['id_pembayaran'],
-    5,
-    '0',
-    STR_PAD_LEFT
-);
+$nomor_bukti = !empty($data['kode_pembayaran'])
+    ? $data['kode_pembayaran']
+    : ('PAY-' . str_pad(
+        $data['id_pembayaran'],
+        5,
+        '0',
+        STR_PAD_LEFT
+    ));
 
 // Fungsi terbilang
 if (!function_exists('terbilang')) {

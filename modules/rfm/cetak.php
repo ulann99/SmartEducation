@@ -741,7 +741,7 @@ $tanggal_cetak = format_tanggal(date('Y-m-d'));
 
                     <td class="text-center">
 
-                        <?php if ((int)$r['recency_days'] === 999): ?>
+                        <?php if ($r['recency_days'] === null || (int)$r['recency_days'] >= 999): ?>
 
                             Belum pernah membayar
 

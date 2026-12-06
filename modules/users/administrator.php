@@ -68,6 +68,7 @@ $totalAdmin = (int) $pdo->query(
     "SELECT COUNT(*) FROM users WHERE role = 'admin'"
 )->fetchColumn();
 
+$current_page = 'administrator';
 $page_title = 'Manajemen Administrator';
 
 require_once $root . '/includes/header.php';
@@ -79,11 +80,11 @@ require_once $root . '/includes/navbar.php';
 
     <div class="admin-heading">
         <div>
-            <h3></h3>
-            <p></p>
+            <h3>Manajemen Administrator</h3>
+            <p>Kelola akun administrator pengelola sistem Smart Education Parepare.</p>
         </div>
 
-        <a href="<?= base_url('modules/users/tambah.php'); ?>"
+        <a href="<?= base_url('modules/users/tambah.php?from=administrator'); ?>"
            class="btn-add">
             <i class="bi bi-plus-lg"></i>
             Tambah Administrator
@@ -208,7 +209,7 @@ require_once $root . '/includes/navbar.php';
                                 <div class="admin-actions">
 
                                     <a href="<?= base_url(
-                                        'modules/users/edit.php?id=' . (int)$admin['id']
+                                        'modules/users/edit.php?id=' . (int)$admin['id'] . '&from=administrator'
                                     ); ?>"
                                        class="btn-action edit"
                                        title="Edit Administrator">
@@ -241,6 +242,10 @@ require_once $root . '/includes/navbar.php';
                                         <input type="hidden"
                                                name="id"
                                                value="<?= (int)$admin['id']; ?>">
+
+                                        <input type="hidden"
+                                               name="redirect"
+                                               value="administrator">
 
                                         <input type="hidden"
                                                name="csrf_token"

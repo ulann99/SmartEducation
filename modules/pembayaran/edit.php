@@ -6,6 +6,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 require_permission('pembayaran', 'manage');
 
 $redirect = base_url('modules/pembayaran/index.php?tab=kelola');
@@ -33,7 +34,7 @@ $metode_pembayaran = trim($_POST['metode_pembayaran'] ?? '');
 $status_pembayaran = trim($_POST['status_pembayaran'] ?? '');
 $keterangan = trim($_POST['keterangan'] ?? '');
 
-$metode_valid = ['Tunai', 'QRIS'];
+$metode_valid = ['Tunai', 'Transfer Bank', 'QRIS'];
 $status_valid = ['Menunggu', 'Berhasil', 'Ditolak'];
 
 $tanggal_obj = DateTime::createFromFormat('Y-m-d', $tanggal_bayar);
@@ -115,6 +116,10 @@ try {
         }
     }
 
+    $verifier_id = in_array($status_pembayaran, ['Berhasil', 'Ditolak'], true) ? ((int)($_SESSION['user_id'] ?? 0) ?: null) : null;
+    $verified_at = in_array($status_pembayaran, ['Berhasil', 'Ditolak'], true) ? date('Y-m-d H:i:s') : null;
+    $alasan_tolak = ($status_pembayaran === 'Ditolak' && $keterangan !== '') ? $keterangan : null;
+
     $stmt = $pdo->prepare("
         UPDATE pembayaran SET
             jenis_pembayaran = :jenis_pembayaran,
@@ -122,7 +127,10 @@ try {
             tanggal_bayar = :tanggal_bayar,
             metode_pembayaran = :metode_pembayaran,
             status_pembayaran = :status_pembayaran,
-            keterangan = :keterangan
+            keterangan = :keterangan,
+            alasan_penolakan = :alasan_penolakan,
+            verified_by = :verified_by,
+            verified_at = :verified_at
         WHERE id_pembayaran = :id_pembayaran
     ");
 
@@ -133,6 +141,9 @@ try {
         ':metode_pembayaran' => $metode_pembayaran,
         ':status_pembayaran' => $status_pembayaran,
         ':keterangan' => $keterangan !== '' ? $keterangan : null,
+        ':alasan_penolakan' => $alasan_tolak,
+        ':verified_by' => $verifier_id,
+        ':verified_at' => $verified_at,
         ':id_pembayaran' => $id_pembayaran
     ]);
 
@@ -184,6 +195,13 @@ try {
     }
 
     $pdo->commit();
+    if ($status_pembayaran === 'Berhasil' || ($existing['status_pembayaran'] ?? '') === 'Berhasil') {
+        try {
+            recalculate_rfm($pdo, 'Semua Waktu');
+        } catch (Throwable $rfmEx) {
+            error_log('RFM auto-sync after payment edit failed: ' . $rfmEx->getMessage());
+        }
+    }
     set_flash('success', 'Data pembayaran berhasil diperbarui.');
 
 } catch (Throwable $e) {

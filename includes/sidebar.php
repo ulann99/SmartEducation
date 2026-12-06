@@ -21,10 +21,15 @@ $dash_url = ($role === 'superadmin')
         : 'portal_siswa/dashboard_siswa.php');
 ?>
 
-<aside class="app-sidebar">
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<aside class="app-sidebar" id="appSidebar">
 
     <!-- LOGO DAN IDENTITAS -->
     <div class="sidebar-brand">
+        <button type="button" class="sidebar-close-btn d-lg-none" id="sidebarCloseBtn" aria-label="Tutup Menu">
+            <i class="bi bi-x-lg"></i>
+        </button>
 
         <div class="sidebar-brand-icon">
             <img
@@ -214,20 +219,6 @@ $dash_url = ($role === 'superadmin')
             Akun
         </div>
 
-        <?php if ($role === 'superadmin' || $role === 'admin'): ?>
-            <a href="<?= base_url('modules/users/profil.php') ?>"
-               class="sidebar-link <?= ($current_page === 'datapribadi' || $current_page === 'profil') ? 'active' : '' ?>">
-                <i class="bi bi-person-circle"></i>
-                <span>Data Pribadi</span>
-            </a>
-        <?php elseif ($role === 'siswa' || $role === 'siswa_orang_tua'): ?>
-            <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=profil') ?>"
-               class="sidebar-link <?= ($current_page === 'datapribadi' || $current_page === 'profil') ? 'active' : '' ?>">
-                <i class="bi bi-person-circle"></i>
-                <span>Data Pribadi</span>
-            </a>
-        <?php endif; ?>
-
         <a href="<?= base_url('modules/auth/logout.php') ?>"
            class="sidebar-link logout-link">
             <i class="bi bi-box-arrow-right"></i>
@@ -244,8 +235,31 @@ $dash_url = ($role === 'superadmin')
 ===================================== */
 
 .app-sidebar .sidebar-brand {
+    position: relative;
     text-align: center;
-    padding: 12px 10px 28px;
+    padding: 12px 10px 24px;
+}
+
+.app-sidebar .sidebar-close-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.55);
+    color: #000000;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background .2s ease;
+}
+
+.app-sidebar .sidebar-close-btn:hover {
+    background: #E8FDFF;
 }
 
 .app-sidebar .sidebar-brand-icon {
@@ -266,13 +280,13 @@ $dash_url = ($role === 'superadmin')
 
 .app-sidebar .sidebar-brand-text h5 {
     margin: 0 0 5px;
-    color: #173B38;
+    color: #000000;
     font-size: 17px;
     font-weight: 800;
 }
 
 .app-sidebar .sidebar-brand-text small {
-    color: #315E57;
+    color: #173B38;
     font-size: 11px;
 }
 
@@ -318,14 +332,16 @@ $dash_url = ($role === 'superadmin')
     padding: 8px 12px !important;
     margin: 0 !important;
     gap: 12px !important;
-    border: none;
+    border: none !important;
     border-radius: 10px;
     background: transparent;
-    color: #173B38;
+    color: #000000;
     text-decoration: none;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1.4 !important;
     white-space: nowrap !important;
+    box-sizing: border-box !important;
     transition: background .2s ease, color .2s ease;
 }
 
@@ -363,7 +379,8 @@ $dash_url = ($role === 'superadmin')
     padding: 0 !important;
 
     white-space: nowrap !important;
-    overflow: visible;
+    overflow: hidden;
+    text-overflow: ellipsis;
 
     line-height: 1.4;
     text-align: left;
@@ -374,7 +391,11 @@ $dash_url = ($role === 'superadmin')
 .app-sidebar .sidebar-menu > a.sidebar-link:hover,
 .app-sidebar .sidebar-menu > a.sidebar-link.active {
     background: #E8FDFF !important;
-    color: #176D63 !important;
+    color: #000000 !important;
+}
+
+.app-sidebar .sidebar-menu > a.sidebar-link.active {
+    font-weight: 600 !important;
 }
 
 /* LOGOUT */
@@ -394,34 +415,32 @@ $dash_url = ($role === 'superadmin')
 }
 
 /* =====================================
-   RESPONSIVE
+   MOBILE DRAWER OVERLAY
 ===================================== */
 
-@media (max-width: 650px) {
+.sidebar-overlay {
+    display: none;
+}
+
+@media (max-width: 991px) {
+    .sidebar-overlay {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 35, 27, 0.48);
+        z-index: 1040;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    .sidebar-overlay.show {
+        opacity: 1;
+        visibility: visible;
+    }
 
     .app-sidebar .sidebar-brand {
-        padding: 8px 5px 20px;
-    }
-
-    .app-sidebar .sidebar-brand-text {
-        display: none;
-    }
-
-    .app-sidebar .sidebar-section-title {
-        display: none;
-    }
-
-    .app-sidebar .sidebar-menu {
-        padding: 0 7px;
-    }
-
-    .app-sidebar .sidebar-menu > a.sidebar-link {
-        justify-content: center !important;
-        padding: 10px 4px !important;
-    }
-
-    .app-sidebar .sidebar-menu > a.sidebar-link > span {
-        display: none !important;
+        padding-top: 14px;
     }
 }
 

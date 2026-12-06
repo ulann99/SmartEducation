@@ -75,7 +75,7 @@ $current_user = current_user();
     <!-- CUSTOM CSS ADMIN PANEL -->
     <link
         rel="stylesheet"
-        href="<?= base_url('assets/css/admin.css') ?>?v=1.2"
+        href="<?= base_url('assets/css/admin.css') ?>?v=2.0"
     >
 
 </head>

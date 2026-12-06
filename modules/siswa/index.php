@@ -2634,11 +2634,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         </li>
 
                         <li class="list-group-item d-flex justify-content-between gap-3">
-                            <span class="siswa-detail-label">Pemberi Informasi</span>
-                            <span class="siswa-detail-value"><?= siswa_e($s['nama_pemberi_informasi'] ?? '-'); ?></span>
-                        </li>
-
-                        <li class="list-group-item d-flex justify-content-between gap-3">
                             <span class="siswa-detail-label">No. HP Ayah</span>
                             <span class="siswa-detail-value"><?= siswa_e($s['no_hp_ayah'] ?? '-'); ?></span>
                         </li>
@@ -2793,7 +2788,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             <div class="col-md-6">
                                 <label class="form-label">Jenjang Pendidikan</label>
                                 <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="edit_kat_<?= $id; ?>" data-target-lain="edit_lain_wrap_<?= $id; ?>" required>
-                                    <option value="">-- Pilih Jenjang --</option>
+                                    <option value="">Pilih Jenjang</option>
                                     <?php foreach (['SD', 'SMP', 'SMA', 'TK'] as $jEdit): ?>
                                         <option value="<?= $jEdit; ?>" <?= (($s['jenjang'] ?? '') === $jEdit) ? 'selected' : ''; ?>><?= $jEdit; ?></option>
                                     <?php endforeach; ?>
@@ -2804,7 +2799,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                 <label class="form-label">Kategori Sekolah</label>
                                 <?php $curKat = $s['kategori_sekolah'] ?? ''; $curJen = $s['jenjang'] ?? ''; ?>
                                 <select name="kategori_sekolah" id="edit_kat_<?= $id; ?>" class="form-select siswa-kat-select" data-target-lain="edit_lain_wrap_<?= $id; ?>" data-target-sek="edit_sek_<?= $id; ?>">
-                                    <option value="">-- Pilih Kategori / Sekolah --</option>
+                                    <option value="">Pilih Kategori / Sekolah</option>
                                     <?php foreach (($schoolOptionsMap[$curJen] ?? []) as $optK): ?>
                                         <option value="<?= siswa_e($optK); ?>" <?= ($curKat === $optK) ? 'selected' : ''; ?>><?= siswa_e($optK); ?></option>
                                     <?php endforeach; ?>
@@ -2952,17 +2947,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             </div>
 
                             <div class="col-md-6">
-                                <label class="form-label">Nama Pemberi Informasi</label>
-                                <input
-                                    type="text"
-                                    name="nama_pemberi_informasi"
-                                    class="form-control"
-                                    value="<?= siswa_e($s['nama_pemberi_informasi'] ?? ''); ?>"
-                                    required
-                                >
-                            </div>
-
-                            <div class="col-md-6">
                                 <label class="form-label">No. HP Ayah</label>
                                 <input
                                     type="text"
@@ -3023,7 +3007,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                         data-mode="edit"
                                         data-initial-paket="<?= (int)($s['id_paket'] ?? 0); ?>"
                                         data-target-prefix="edit_<?= $id; ?>">
-                                    <option value="">-- Pilih Paket --</option>
+                                    <option value="">Pilih Paket</option>
 
                                     <?php foreach ($paket_list as $pk): ?>
                                         <option
@@ -3324,7 +3308,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         <div class="mb-2">
                             <label class="form-label">Tempatkan ke Kelas (Sesuai Paket)</label>
                             <select name="id_kelas" class="form-select">
-                                <option value="">-- Tidak mengubah / tempatkan nanti --</option>
+                                <option value="">Tidak mengubah / tempatkan nanti</option>
                                 <?php foreach ($opsi_kelas_siswa as $ok): ?>
                                     <?php
                                     $kap = (int)$ok['kapasitas_ruangan'];
@@ -3433,7 +3417,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         <div class="col-md-6">
                             <label class="form-label">Jenjang Pendidikan</label>
                             <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="tambah_kat_sek" data-target-lain="tambah_lain_wrap" required>
-                                <option value="">-- Pilih Jenjang --</option>
+                                <option value=""> Pilih Jenjang </option>
                                 <?php foreach (['SD', 'SMP', 'SMA', 'TK'] as $jTmb): ?>
                                     <option value="<?= $jTmb; ?>"><?= $jTmb; ?></option>
                                 <?php endforeach; ?>
@@ -3443,7 +3427,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         <div class="col-md-6">
                             <label class="form-label">Kategori / Asal Sekolah</label>
                             <select name="kategori_sekolah" id="tambah_kat_sek" class="form-select siswa-kat-select" data-target-lain="tambah_lain_wrap" data-target-sek="tambah_sek_asal">
-                                <option value="">-- Pilih Jenjang Terlebih Dahulu --</option>
+                                <option value=""> Pilih Jenjang Terlebih Dahulu </option>
                             </select>
                         </div>
 
@@ -3576,16 +3560,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         </div>
 
                         <div class="col-md-6">
-                            <label class="form-label">Nama Pemberi Informasi</label>
-                            <input
-                                type="text"
-                                name="nama_pemberi_informasi"
-                                class="form-control"
-                                required
-                            >
-                        </div>
-
-                        <div class="col-md-6">
                             <label class="form-label">No. HP Ayah</label>
                             <input
                                 type="text"
@@ -3646,7 +3620,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                     data-target-prefix="tambah"
                                     required>
 
-                                <option value="">-- Pilih Paket Belajar --</option>
+                                <option value=""> Pilih Paket Belajar </option>
 
                                 <?php foreach ($paket_list as $pk): ?>
                                     <option value="<?= (int)$pk['id_paket']; ?>">
@@ -3661,7 +3635,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         <div class="col-md-6">
                             <label class="form-label">Jenis Program</label>
                             <select name="jenis_program" id="tambah_jenis_program" class="form-select" required>
-                                <option value="">-- Pilih Program --</option>
+                                <option value=""> Pilih Program </option>
                                 <option value="Reguler">Reguler</option>
                                 <option value="Privat">Privat</option>
                             </select>
@@ -3694,7 +3668,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                 class="form-control"
                                 required
                             >
-                        </div>
+                        </div
 
                     </div>
 
@@ -3773,7 +3747,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (schedules.length === 0) {
                     const opt = document.createElement('option');
                     opt.value = '';
-                    opt.textContent = '-- Tidak ada jadwal kelas tersedia / penuh --';
+                    opt.textContent = 'Tidak ada jadwal kelas tersedia / penuh';
                     jadwalSelect.appendChild(opt);
                     if (note) {
                         note.textContent = 'Jadwal kelas untuk paket ini belum tersedia atau sudah penuh.';
@@ -3848,7 +3822,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const targetLain = document.getElementById(this.dataset.targetLain);
             if (!targetKat) return;
             const opts = schoolOptionsMap[this.value] || [];
-            targetKat.innerHTML = '<option value="">-- Pilih Kategori / Sekolah --</option>';
+            targetKat.innerHTML = '<option value="">Pilih Kategori / Sekolah</option>';
             opts.forEach(function (item) {
                 const o = document.createElement('option');
                 o.value = item;
@@ -3902,7 +3876,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (tpIdSiswa) tpIdSiswa.value = this.dataset.idSiswa || '';
             if (tpNamaSiswa) tpNamaSiswa.textContent = this.dataset.namaSiswa || '-';
             if (tpPaket) tpPaket.value = '';
-            if (tpJadwal) tpJadwal.innerHTML = '<option value="">-- Pilih Paket Terlebih Dahulu --</option>';
+            if (tpJadwal) tpJadwal.innerHTML = '<option value="">Pilih Paket Terlebih Dahulu</option>';
             bootstrap.Modal.getOrCreateInstance(modalTpEl).show();
         });
     });
@@ -3911,13 +3885,13 @@ document.addEventListener('DOMContentLoaded', function () {
             const val = this.value;
             tpJadwal.innerHTML = '<option value="">Memuat jadwal...</option>';
             if (!val) {
-                tpJadwal.innerHTML = '<option value="">-- Pilih Paket Terlebih Dahulu --</option>';
+                tpJadwal.innerHTML = '<option value="">Pilih Paket Terlebih Dahulu</option>';
                 return;
             }
             fetch('index.php?ajax=jadwal_paket&id_paket=' + encodeURIComponent(val))
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    tpJadwal.innerHTML = '<option value="">-- Pilih Jadwal / Tempatkan Nanti --</option>';
+                    tpJadwal.innerHTML = '<option value=""> Pilih Jadwal / Tempatkan Nanti </option>';
                     if (d && d.success && Array.isArray(d.schedules)) {
                         d.schedules.forEach(function (sch) {
                             const o = document.createElement('option');
