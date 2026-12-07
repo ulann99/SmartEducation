@@ -1,0 +1,84 @@
+name: Deploy SmartEducation to cPanel
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add server to known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -p ${{ secrets.SSH_PORT }} -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Sync files to public_html without overwriting uploads
+        run: |
+          rsync -avz --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='uploads/' \
+            --exclude='error_log' \
+            -e "ssh -p ${{ secrets.SSH_PORT }}" \
+            ./ ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:/home/smartedu/public_html/
+
+      - name: Restore cPanel DB config and permissions
+        run: |
+          ssh -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} << 'EOF'
+            mkdir -p /home/smartedu/public_html/config /home/smartedu/public_html/uploads
+
+            cat << 'PHP' > /home/smartedu/public_html/config/database.php
+<?php
+if (!defined('BASEPATH')) {
+    define('BASEPATH', dirname(__DIR__));
+}
+
+$db_host = '${{ secrets.DB_HOST }}';
+$db_port = '3306';
+$db_name = '${{ secrets.DB_NAME }}';
+$db_user = '${{ secrets.DB_USER }}';
+$db_pass = '${{ secrets.DB_PASS }}';
+
+try {
+    $dsn = "mysql:host={$db_host};port={$db_port};dbname={$db_name};charset=utf8mb4";
+    $options = [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPRARES => false,
+    ];
+    $pdo = new PDO($dsn, $db_user, $db_pass, $options);
+} catch (PDOException $e) {
+    die("Koneksi Database Gagal: " . $e->getMessage());
+}
+PHP
+
+            cat << 'PHP' > /home/smartedu/public_html/config/koneksi.php
+<?php
+$host = "${{ secrets.DB_HOST }}";
+$user = "${{ secrets.DB_USER }}";
+$password = "${{ secrets.DB_PASS }}";
+$database = "${{ secrets.DB_NAME }}";
+
+$conn = mysqli_connect($host, $user, $password, $database);
+
+if (!$conn) {
+    die("Koneksi database gagal: " . mysqli_connect_error());
+}
+
+mysqli_set_charset($conn, "utf8mb4");
+?>
+PHP
+
+            chmod -R 755 /home/smartedu/public_html
+            chmod -R 775 /home/smartedu/public_html/uploads
+          EOF
