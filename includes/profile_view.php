@@ -256,16 +256,27 @@ $kodeUser   = !empty($u['kode_user']) ? $u['kode_user'] : ('U' . str_pad((string
                     <?php endif; ?>
 
                     <?php if (!empty($linkedClasses) || !empty($linkedRegs)): ?>
+                        <?php
+                        $linkedRegsDiterima = array_values(array_filter($linkedRegs, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Diterima'));
+                        $linkedRegsMenunggu = array_values(array_filter($linkedRegs, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Menunggu'));
+                        ?>
                         <div class="p-3 rounded-3" style="background:#f8fcfb;border:1px solid #e2efec;">
                             <h6 class="fw-bold mb-2" style="color:#000000;font-size:13px;">
                                 <i class="bi bi-journal-check me-1"></i> Ringkasan Pendidikan di Smart Education
                             </h6>
                             <div class="small" style="color:#000000;">
-                                <?php if (!empty($linkedRegs)): ?>
-                                    <div class="mb-1">
-                                        <strong>Paket Terdaftar:</strong>
-                                        <?= htmlspecialchars($linkedRegs[0]['nama_paket'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>
-                                        (<?= htmlspecialchars($linkedRegs[0]['nomor_registrasi'] ?? '-', ENT_QUOTES, 'UTF-8'); ?> &bull; Status: <?= htmlspecialchars($linkedRegs[0]['status_pendaftaran'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>)
+                                <div class="mb-1">
+                                    <strong>Paket Sedang Diikuti (Diterima):</strong>
+                                    <?php if (!empty($linkedRegsDiterima)): ?>
+                                        <?= htmlspecialchars(implode(', ', array_map(fn($r) => ($r['nama_paket'] ?? '-') . ' (' . ($r['nomor_registrasi'] ?? '-') . ')', $linkedRegsDiterima)), ENT_QUOTES, 'UTF-8'); ?>
+                                    <?php else: ?>
+                                        Belum ada paket berstatus Diterima
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!empty($linkedRegsMenunggu)): ?>
+                                    <div class="mb-1 text-muted">
+                                        <strong>Menunggu Verifikasi:</strong>
+                                        <?= htmlspecialchars(implode(', ', array_map(fn($r) => ($r['nama_paket'] ?? '-') . ' (' . ($r['nomor_registrasi'] ?? '-') . ')', $linkedRegsMenunggu)), ENT_QUOTES, 'UTF-8'); ?>
                                     </div>
                                 <?php endif; ?>
                                 <div>

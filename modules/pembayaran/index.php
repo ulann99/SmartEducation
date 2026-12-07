@@ -62,7 +62,7 @@ $tanggal_mulai = trim($_GET['tanggal_mulai'] ?? '');
 $tanggal_akhir = trim($_GET['tanggal_akhir'] ?? '');
 
 $status_valid = ['Menunggu', 'Berhasil', 'Ditolak'];
-$status_tagihan_valid = ['Belum Dibayar', 'Menunggu Verifikasi', 'Lunas', 'Dibatalkan'];
+$status_tagihan_valid = ['Belum Dibayar', 'Menunggu Verifikasi', 'Dibatalkan'];
 
 if ($active_tab === 'tagihan') {
     if (!in_array($status_filter, $status_tagihan_valid, true)) {
@@ -157,7 +157,9 @@ $riwayat_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 /* Tagihan: seluruh tagihan siswa */
 
-$where_tagihan = " WHERE 1=1 ";
+// Tab Tagihan hanya menampilkan tagihan yang belum lunas.
+// Tagihan Lunas tetap tersimpan di database dan dapat dilihat melalui Riwayat Pembayaran.
+$where_tagihan = " WHERE t.status_tagihan <> 'Lunas' ";
 $params_tagihan = [];
 
 if ($search !== '') {
@@ -1140,7 +1142,6 @@ require_once BASEPATH . '/includes/navbar.php';
                         <?php if ($active_tab === 'tagihan'): ?>
                             <option value="Belum Dibayar" <?= $status_filter === 'Belum Dibayar' ? 'selected' : '' ?>>Belum Dibayar</option>
                             <option value="Menunggu Verifikasi" <?= $status_filter === 'Menunggu Verifikasi' ? 'selected' : '' ?>>Menunggu Verifikasi</option>
-                            <option value="Lunas" <?= $status_filter === 'Lunas' ? 'selected' : '' ?>>Lunas</option>
                             <option value="Dibatalkan" <?= $status_filter === 'Dibatalkan' ? 'selected' : '' ?>>Dibatalkan</option>
                         <?php else: ?>
                             <option value="Menunggu" <?= $status_filter === 'Menunggu' ? 'selected' : '' ?>>Menunggu</option>

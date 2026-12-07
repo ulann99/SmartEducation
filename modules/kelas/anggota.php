@@ -7,6 +7,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/jadwal_calendar_helper.php';
 require_permission('kelas', 'monitor');
 
 $can_manage_kelas = has_permission('kelas', 'manage');
@@ -88,9 +89,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Siswa hanya dapat ditambahkan ke kelas berstatus Aktif.');
             }
 
-            // Pastikan siswa aktif
+            // Pastikan siswa aktif & muat data jam sekolah
             $cek = $pdo->prepare("
-                SELECT id_siswa, nama_lengkap
+                SELECT id_siswa, nama_lengkap, jenjang,
+                       jam_sekolah_mulai, jam_pulang_sekolah, jam_pulang_jumat,
+                       sekolah_sabtu, jam_pulang_sabtu, jeda_perjalanan_menit, jadwal_sekolah_json
                 FROM siswa
                 WHERE id_siswa = ? AND status_siswa = 'Aktif'
             ");
@@ -101,14 +104,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Siswa tidak ditemukan atau tidak aktif.');
             }
 
-            // Validasi kesesuaian paket belajar siswa dengan paket kelas (mendukung multi-paket per siswa)
+            // Validasi kesesuaian paket belajar siswa (HARUS berstatus Diterima) dengan paket kelas
             if (!empty($kelasInfo['id_paket'])) {
                 $stmtDaftar = $pdo->prepare("
                     SELECT id_pendaftaran, id_paket, status_pendaftaran
                     FROM pendaftaran
                     WHERE id_siswa = ?
                       AND id_paket = ?
-                      AND status_pendaftaran <> 'Ditolak'
+                      AND status_pendaftaran = 'Diterima'
                     ORDER BY id_pendaftaran DESC
                     LIMIT 1
                 ");
@@ -116,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pendaftaranRow = $stmtDaftar->fetch(PDO::FETCH_ASSOC);
 
                 if (!$pendaftaranRow) {
-                    throw new Exception('Siswa belum terdaftar pada paket belajar yang sesuai dengan kelas ini.');
+                    throw new Exception('Siswa belum memiliki pendaftaran berstatus Diterima pada paket belajar yang sesuai dengan kelas ini.');
                 }
             }
 
@@ -150,9 +153,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception("Kapasitas kelas/ruangan sudah penuh ({$jumlahSaatIni}/{$batasMax} siswa).");
             }
 
-            // Cek benturan jadwal aktif siswa dengan jadwal kelas target
+            // Cek benturan jadwal aktif siswa & jam sekolah dengan jadwal kelas target
             $stmtJadwalKelas = $pdo->prepare("
-                SELECT hari, jam_mulai, jam_selesai
+                SELECT hari, tanggal, jam_mulai, jam_selesai
                 FROM jadwal
                 WHERE id_kelas = ? AND status_jadwal = 'Aktif'
             ");
@@ -161,30 +164,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!empty($jadwalTarget)) {
                 $stmtBentrok = $pdo->prepare("
-                    SELECT k2.nama_kelas, j2.hari, j2.jam_mulai, j2.jam_selesai
+                    SELECT k2.nama_kelas, j2.hari, j2.tanggal, j2.jam_mulai, j2.jam_selesai
                     FROM anggota_kelas ak
                     INNER JOIN jadwal j2 ON j2.id_kelas = ak.id_kelas AND j2.status_jadwal = 'Aktif'
                     INNER JOIN kelas k2 ON k2.id_kelas = ak.id_kelas
                     WHERE ak.id_siswa = ?
                       AND ak.id_kelas <> ?
-                      AND j2.hari = ?
+                      AND (
+                          (j2.tanggal IS NOT NULL AND ? IS NOT NULL AND j2.tanggal = ?)
+                          OR ((j2.tanggal IS NULL OR ? IS NULL) AND j2.hari = ?)
+                      )
                       AND j2.jam_mulai < ?
                       AND j2.jam_selesai > ?
                     LIMIT 1
                 ");
+                $checkedDays = [];
                 foreach ($jadwalTarget as $jt) {
+                    $daySlotKey = $jt['hari'] . '|' . $jt['jam_mulai'] . '|' . $jt['jam_selesai'];
+                    if (!isset($checkedDays[$daySlotKey])) {
+                        $schoolErr = jadwal_check_student_school_conflict($siswaRow, $jt['hari'], $jt['jam_mulai'], $jt['jam_selesai']);
+                        if ($schoolErr !== null) {
+                            throw new Exception($schoolErr);
+                        }
+                        $checkedDays[$daySlotKey] = true;
+                    }
+
+                    $jtTgl = !empty($jt['tanggal']) ? $jt['tanggal'] : null;
                     $stmtBentrok->execute([
                         $id_siswa,
                         $id_kelas,
+                        $jtTgl,
+                        $jtTgl,
+                        $jtTgl,
                         $jt['hari'],
                         $jt['jam_selesai'],
                         $jt['jam_mulai']
                     ]);
                     $bentrok = $stmtBentrok->fetch(PDO::FETCH_ASSOC);
                     if ($bentrok) {
+                        $tglB = !empty($bentrok['tanggal']) ? ' ' . $bentrok['tanggal'] : '';
                         throw new Exception(
                             'Jadwal bentrok dengan kelas ' . $bentrok['nama_kelas'] .
-                            ' (' . $bentrok['hari'] . ' ' . substr($bentrok['jam_mulai'], 0, 5) .
+                            ' (' . $bentrok['hari'] . $tglB . ' ' . substr($bentrok['jam_mulai'], 0, 5) .
                             '-' . substr($bentrok['jam_selesai'], 0, 5) . ').'
                         );
                     }
@@ -198,6 +219,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 VALUES (?, ?, CURDATE())
             ");
             $stmt->execute([$id_kelas, $id_siswa]);
+
+            // Sinkronkan referensi kelas & jadwal aktif pada pendaftaran terkait paket ini
+            if (!empty($kelasInfo['id_paket'])) {
+                $activeJ = !empty($jadwalTarget) ? $jadwalTarget[0] : null;
+                $activeJId = null;
+                if ($activeJ) {
+                    $stJId = $pdo->prepare("SELECT id_jadwal FROM jadwal WHERE id_kelas = ? AND status_jadwal = 'Aktif' ORDER BY id_jadwal ASC LIMIT 1");
+                    $stJId->execute([$id_kelas]);
+                    $activeJId = $stJId->fetchColumn() ?: null;
+                }
+                $pdo->prepare("
+                    UPDATE pendaftaran
+                    SET id_kelas = :id_kelas,
+                        id_jadwal = COALESCE(:id_jadwal, id_jadwal),
+                        pilihan_hari = COALESCE(:hari, pilihan_hari),
+                        pilihan_jam = COALESCE(:jam_mulai, pilihan_jam)
+                    WHERE id_siswa = :id_siswa
+                      AND id_paket = :id_paket
+                      AND status_pendaftaran = 'Diterima'
+                      AND id_kelas IS NULL
+                ")->execute([
+                    ':id_kelas' => $id_kelas,
+                    ':id_jadwal' => $activeJId ? (int)$activeJId : null,
+                    ':hari' => $activeJ ? $activeJ['hari'] : null,
+                    ':jam_mulai' => $activeJ ? $activeJ['jam_mulai'] : null,
+                    ':id_siswa' => $id_siswa,
+                    ':id_paket' => (int)$kelasInfo['id_paket'],
+                ]);
+            }
 
             $pdo->commit();
             set_flash('success', 'Siswa berhasil ditambahkan ke kelas.');
@@ -214,15 +264,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Data anggota tidak valid.');
             }
 
+            $stmtCheckAg = $pdo->prepare("
+                SELECT id_siswa
+                FROM anggota_kelas
+                WHERE id_anggota = ? AND id_kelas = ?
+                LIMIT 1
+            ");
+            $stmtCheckAg->execute([$id_anggota, $id_kelas]);
+            $removedSid = $stmtCheckAg->fetchColumn();
+
+            if (!$removedSid) {
+                throw new Exception('Anggota tidak ditemukan.');
+            }
+
             $stmt = $pdo->prepare("
                 DELETE FROM anggota_kelas
                 WHERE id_anggota = ? AND id_kelas = ?
             ");
             $stmt->execute([$id_anggota, $id_kelas]);
 
-            if ($stmt->rowCount() < 1) {
-                throw new Exception('Anggota tidak ditemukan.');
-            }
+            $pdo->prepare("
+                UPDATE pendaftaran
+                SET id_kelas = NULL, id_jadwal = NULL
+                WHERE id_siswa = ? AND id_kelas = ?
+            ")->execute([(int)$removedSid, $id_kelas]);
 
             set_flash('success', 'Siswa berhasil dikeluarkan dari kelas.');
 
@@ -306,7 +371,7 @@ if (!empty($kelas['id_paket'])) {
             FROM pendaftaran pd2
             WHERE pd2.id_siswa = s.id_siswa
               AND pd2.id_paket = ?
-              AND pd2.status_pendaftaran <> 'Ditolak'
+              AND pd2.status_pendaftaran = 'Diterima'
         )
         WHERE s.status_siswa = 'Aktif'
         AND NOT EXISTS (

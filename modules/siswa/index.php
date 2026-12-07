@@ -7,6 +7,7 @@
 define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/paket_data_helper.php';
 
 require_permission('siswa', 'monitor');
 
@@ -178,6 +179,15 @@ $sql = "
             FROM anggota_kelas ak2
             INNER JOIN kelas k2 ON k2.id_kelas = ak2.id_kelas AND k2.status_kelas = 'Aktif'
             WHERE ak2.id_siswa = s.id_siswa
+              AND (
+                  k2.id_paket IS NULL
+                  OR EXISTS (
+                      SELECT 1 FROM pendaftaran pd_ok
+                      WHERE pd_ok.id_siswa = ak2.id_siswa
+                        AND pd_ok.id_paket = k2.id_paket
+                        AND pd_ok.status_pendaftaran = 'Diterima'
+                  )
+              )
         ) AS kelas_diikuti
 
     FROM siswa s
@@ -210,24 +220,11 @@ $stmt->execute();
 
 $siswa_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-/* Ambil seluruh pendaftaran & paket untuk siswa di halaman aktif (mendukung multi-paket) */
+/* Ambil seluruh pendaftaran & paket untuk siswa di halaman aktif (mendukung multi-paket) dengan helper bersama */
 $pendaftaran_by_siswa = [];
 if (!empty($siswa_list)) {
     $pageIds = array_map(fn($r) => (int)$r['id_siswa'], $siswa_list);
-    $placeholders = implode(',', array_fill(0, count($pageIds), '?'));
-    $stmtPdAll = $pdo->prepare("
-        SELECT pd.*, pk.kode_paket, pk.nama_paket, pk.jenjang AS jenjang_paket, pk.harga,
-               k.kode_kelas, k.nama_kelas
-        FROM pendaftaran pd
-        LEFT JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
-        LEFT JOIN kelas k ON k.id_kelas = pd.id_kelas
-        WHERE pd.id_siswa IN ($placeholders)
-        ORDER BY pd.id_pendaftaran DESC
-    ");
-    $stmtPdAll->execute($pageIds);
-    foreach ($stmtPdAll->fetchAll(PDO::FETCH_ASSOC) as $pdItem) {
-        $pendaftaran_by_siswa[(int)$pdItem['id_siswa']][] = $pdItem;
-    }
+    $pendaftaran_by_siswa = get_student_pendaftaran_details($pdo, $pageIds);
 }
 
 $jenjang_options_db = $pdo->query("
@@ -275,7 +272,14 @@ $kelas_penempatan_list = $pdo->query("
             WHERE ak.id_kelas = k.id_kelas
         ) AS jumlah_siswa
     FROM kelas k
-    LEFT JOIN jadwal j ON j.id_kelas = k.id_kelas AND j.status_jadwal = 'Aktif'
+    LEFT JOIN jadwal j ON j.id_jadwal = (
+        SELECT j2.id_jadwal
+        FROM jadwal j2
+        WHERE j2.id_kelas = k.id_kelas
+          AND j2.status_jadwal = 'Aktif'
+        ORDER BY (j2.tanggal IS NULL) ASC, j2.tanggal ASC, j2.id_jadwal DESC
+        LIMIT 1
+    )
     LEFT JOIN tutor t ON t.id_tutor = COALESCE(j.id_tutor, k.id_tutor)
     LEFT JOIN ruangan r ON r.id_ruangan = COALESCE(j.id_ruangan, k.id_ruangan)
     WHERE k.status_kelas = 'Aktif'
@@ -2319,6 +2323,9 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         $idSid = (int)$s['id_siswa'];
                         $kodeS = $s['kode_siswa'] ?: ('S' . str_pad((string)$idSid, 3, '0', STR_PAD_LEFT));
                         $regsSiswa = $pendaftaran_by_siswa[$idSid] ?? [];
+                        $cntDiterima = count(array_filter($regsSiswa, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Diterima'));
+                        $cntMenunggu = count(array_filter($regsSiswa, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Menunggu'));
+                        $cntDitolak  = count(array_filter($regsSiswa, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Ditolak'));
                         $latestReg = $regsSiswa[0] ?? null;
                         $latestStatus = $latestReg['status_pendaftaran'] ?? '';
                         $latestStatusClass = $latestStatus === 'Diterima'
@@ -2326,6 +2333,10 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             : ($latestStatus === 'Ditolak'
                                 ? 'bg-danger-subtle text-danger border border-danger-subtle'
                                 : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle');
+                        $ringkasanStatusParts = [];
+                        if ($cntDiterima > 0) $ringkasanStatusParts[] = $cntDiterima . ' Diterima';
+                        if ($cntMenunggu > 0) $ringkasanStatusParts[] = $cntMenunggu . ' Menunggu';
+                        if ($cntDitolak > 0)  $ringkasanStatusParts[] = $cntDitolak . ' Ditolak';
                         ?>
                         <tr>
                             <td class="siswa-number-cell"><?= $no++; ?></td>
@@ -2369,15 +2380,15 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                 <?php else: ?>
                                     <div class="siswa-history-summary">
                                         <span class="siswa-history-count">
-                                            <i class="bi bi-journals me-1"></i><?= count($regsSiswa); ?> riwayat pendaftaran
+                                            <i class="bi bi-journals me-1"></i><?= siswa_e(implode(' • ', $ringkasanStatusParts) ?: (count($regsSiswa) . ' pendaftaran')); ?>
                                         </span>
                                         <?php if (!empty($latestReg['nama_paket'])): ?>
                                             <span class="siswa-history-latest" title="<?= siswa_e($latestReg['nama_paket']); ?>">
-                                                Terbaru: <?= siswa_e($latestReg['nama_paket']); ?>
+                                                <?= ($latestStatus === 'Diterima' ? 'Aktif: ' : 'Terbaru: ') . siswa_e($latestReg['nama_paket']); ?>
                                             </span>
                                         <?php endif; ?>
                                         <?php if ($latestStatus !== ''): ?>
-                                            <span class="badge <?= $latestStatusClass; ?> siswa-history-status">Terbaru: <?= siswa_e($latestStatus); ?></span>
+                                            <span class="badge <?= $latestStatusClass; ?> siswa-history-status">Status Paket: <?= siswa_e($latestStatus); ?></span>
                                         <?php endif; ?>
                                     </div>
                                 <?php endif; ?>
@@ -2615,6 +2626,28 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             <span class="siswa-detail-value"><?= siswa_e($s['no_rumah'] ?: '-'); ?></span>
                         </li>
 
+                        <?php
+                            $detJamMasuk = substr((string)($s['jam_sekolah_mulai'] ?? '07:00:00'), 0, 5);
+                            $detJamPulang = substr((string)($s['jam_pulang_sekolah'] ?? '12:30:00'), 0, 5);
+                            $detJamJumat = substr((string)($s['jam_pulang_jumat'] ?? '11:30:00'), 0, 5);
+                            $detSekSabtu = !empty($s['sekolah_sabtu']);
+                            $detJamSabtu = substr((string)($s['jam_pulang_sabtu'] ?? '11:30:00'), 0, 5);
+                            $detJeda = isset($s['jeda_perjalanan_menit']) ? (int)$s['jeda_perjalanan_menit'] : 30;
+                        ?>
+                        <li class="list-group-item d-flex justify-content-between gap-3">
+                            <span class="siswa-detail-label">Jam Sekolah Reguler</span>
+                            <span class="siswa-detail-value">
+                                <?= siswa_e($detJamMasuk . ' – ' . $detJamPulang); ?> WITA
+                                (Jumat <?= siswa_e($detJamJumat); ?>;
+                                <?= $detSekSabtu ? 'Sabtu s.d. ' . siswa_e($detJamSabtu) : 'Sabtu Libur'; ?>)
+                            </span>
+                        </li>
+
+                        <li class="list-group-item d-flex justify-content-between gap-3">
+                            <span class="siswa-detail-label">Jeda Perjalanan Sekolah &rarr; Les</span>
+                            <span class="siswa-detail-value"><?= $detJeda; ?> menit</span>
+                        </li>
+
                     </ul>
 
                     <h6 class="fw-bold text-mint-deep mb-2">
@@ -2650,18 +2683,43 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
                     </ul>
 
-                    <h6 class="fw-bold text-mint-deep mb-2">
-                        Riwayat Pendaftaran &amp; Paket Belajar (<?= count($pendaftaran_by_siswa[$id] ?? []); ?> Paket)
-                    </h6>
+                    <?php
+                    $regsDet = $pendaftaran_by_siswa[$id] ?? [];
+                    $regsDetDiterima = array_values(array_filter($regsDet, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Diterima'));
+                    $regsDetMenunggu = array_values(array_filter($regsDet, fn($r) => ($r['status_pendaftaran'] ?? '') === 'Menunggu'));
+                    ?>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 mt-2">
+                        <h6 class="fw-bold text-mint-deep mb-0">
+                            Riwayat Pendaftaran &amp; Paket Belajar (<?= count($regsDet); ?> Pendaftaran)
+                        </h6>
+                        <div class="d-flex flex-wrap gap-1">
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                <?= count($regsDetDiterima); ?> Paket Sedang Diikuti (Diterima)
+                            </span>
+                            <?php if (count($regsDetMenunggu) > 0): ?>
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                    <?= count($regsDetMenunggu); ?> Menunggu
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
 
-                    <?php $regsDet = $pendaftaran_by_siswa[$id] ?? []; ?>
                     <?php if (empty($regsDet)): ?>
                         <div class="alert alert-light border small mb-0">Belum ada data pendaftaran paket.</div>
                     <?php else: ?>
                         <?php foreach ($regsDet as $rd): ?>
+                            <?php
+                            $stRd = $rd['status_pendaftaran'] ?? 'Menunggu';
+                            $clsRd = $stRd === 'Diterima'
+                                ? 'bg-success'
+                                : ($stRd === 'Menunggu' ? 'bg-warning text-dark' : 'bg-danger');
+                            ?>
                             <ul class="list-group list-group-flush small border rounded mb-2">
-                                <li class="list-group-item d-flex justify-content-between gap-3 bg-light">
-                                    <span class="siswa-detail-label fw-bold"><?= siswa_e($rd['nomor_registrasi']); ?></span>
+                                <li class="list-group-item d-flex justify-content-between align-items-center gap-3 bg-light">
+                                    <span class="siswa-detail-label fw-bold">
+                                        <?= siswa_e($rd['nomor_registrasi']); ?>
+                                        <span class="badge <?= $clsRd; ?> ms-1"><?= siswa_e($stRd); ?></span>
+                                    </span>
                                     <span class="siswa-detail-value">
                                         <?= siswa_e($rd['nama_paket'] ?? '-'); ?>
                                         <?php if (!empty($rd['jenjang_paket'])): ?>
@@ -2677,25 +2735,58 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                     </span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between gap-3">
-                                    <span class="siswa-detail-label">Harga &amp; Jadwal</span>
+                                    <span class="siswa-detail-label">Harga &amp; Program</span>
                                     <span class="siswa-detail-value">
-                                        <?= format_rupiah($rd['harga'] ?? 0); ?> &bull; <?= siswa_e($rd['jenis_program'] ?? '-'); ?> &bull;
-                                        <?= siswa_e($rd['pilihan_hari'] ?? '-'); ?> <?= !empty($rd['pilihan_jam']) ? date('H:i', strtotime($rd['pilihan_jam'])) . ' WITA' : ''; ?>
+                                        <?= format_rupiah($rd['harga'] ?? 0); ?> &bull; <?= siswa_e($rd['jenis_program'] ?? '-'); ?>
                                     </span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between gap-3">
-                                    <span class="siswa-detail-label">Status &amp; Kelas</span>
+                                    <span class="siswa-detail-label">Status Pendaftaran</span>
                                     <span class="siswa-detail-value">
-                                        <?= siswa_e($rd['status_pendaftaran'] ?? '-'); ?>
-                                        <?= !empty($rd['nama_kelas']) ? ' &bull; ' . siswa_e($rd['nama_kelas']) : ''; ?>
+                                        <span class="badge <?= $clsRd; ?>"><?= siswa_e($stRd); ?></span>
+                                        <?php if ($stRd === 'Diterima'): ?>
+                                            <span class="text-success small ms-1">(Aktif Diikuti)</span>
+                                        <?php elseif ($stRd === 'Menunggu'): ?>
+                                            <span class="text-muted small ms-1">(Belum Resmi Diikuti)</span>
+                                        <?php endif; ?>
                                     </span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between gap-3">
+                                    <span class="siswa-detail-label">Kelas &amp; Jadwal Resmi</span>
+                                    <span class="siswa-detail-value">
+                                        <?php if ($stRd === 'Diterima' && !empty($rd['is_penempatan_sah']) && !empty($rd['nama_kelas'])): ?>
+                                            <?= siswa_e($rd['nama_kelas']); ?>
+                                            <?php if (!empty($rd['jadwal_hari'])): ?>
+                                                &bull; <?= siswa_e($rd['jadwal_hari'] . ' ' . substr((string)$rd['jam_mulai'], 0, 5) . '-' . substr((string)$rd['jam_selesai'], 0, 5)); ?> WITA
+                                                <?= !empty($rd['nama_tutor']) ? ' &bull; ' . siswa_e($rd['nama_tutor']) : ''; ?>
+                                                <?= !empty($rd['nama_ruangan']) ? ' &bull; ' . siswa_e($rd['nama_ruangan']) : ''; ?>
+                                            <?php else: ?>
+                                                &bull; <span class="text-warning-emphasis">Belum dijadwalkan</span>
+                                            <?php endif; ?>
+                                        <?php elseif ($stRd === 'Diterima'): ?>
+                                            <span class="text-muted">Menunggu penempatan kelas oleh Admin</span>
+                                        <?php elseif ($stRd === 'Menunggu'): ?>
+                                            <span class="text-muted">Belum ditempatkan (menunggu verifikasi)</span>
+                                        <?php else: ?>
+                                            <span class="text-muted">Tidak ditempatkan</span>
+                                        <?php endif; ?>
+                                    </span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between align-items-center gap-3">
                                     <span class="siswa-detail-label">Bukti Siswa Aktif (PNG)</span>
                                     <span class="siswa-detail-value">
                                         <?= siswa_e($rd['status_dokumen'] ?? 'Belum Diunggah'); ?>
                                         <?php if (!empty($rd['bukti_siswa_aktif'])): ?>
                                             <a href="<?= base_url('modules/pendaftaran/lihat_bukti.php?id=' . (int)$rd['id_pendaftaran']); ?>" target="_blank" class="ms-2 badge bg-primary text-decoration-none">Lihat PNG</a>
+                                        <?php endif; ?>
+                                        <?php if ($can_manage_siswa): ?>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-success ms-2 py-0 px-2 btn-open-verify-reg"
+                                                    style="font-size:11px;"
+                                                    data-id-siswa="<?= $id; ?>"
+                                                    data-id-pendaftaran="<?= (int)$rd['id_pendaftaran']; ?>">
+                                                <i class="bi bi-patch-check me-1"></i>Verifikasi
+                                            </button>
                                         <?php endif; ?>
                                     </span>
                                 </li>
@@ -2914,6 +3005,52 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                 ><?= siswa_e($s['alamat_rumah']); ?></textarea>
                             </div>
 
+                        </div>
+
+                        <hr>
+
+                        <h6 class="fw-bold text-mint-deep mb-2">
+                            Jadwal Sekolah Reguler &amp; Jeda Perjalanan
+                        </h6>
+                        <p class="small text-muted mb-3">
+                            Digunakan algoritma CSP + Backtracking untuk memastikan jadwal les tidak bentrok dengan jam pulang sekolah dan waktu perjalanan siswa.
+                        </p>
+                        <?php
+                            $edMasuk = substr((string)($s['jam_sekolah_mulai'] ?? '07:00:00'), 0, 5);
+                            $edPulang = substr((string)($s['jam_pulang_sekolah'] ?? '12:30:00'), 0, 5);
+                            $edJumat = substr((string)($s['jam_pulang_jumat'] ?? '11:30:00'), 0, 5);
+                            $edSabtuOn = !empty($s['sekolah_sabtu']);
+                            $edSabtuJam = substr((string)($s['jam_pulang_sabtu'] ?? '11:30:00'), 0, 5);
+                            $edJeda = isset($s['jeda_perjalanan_menit']) ? (int)$s['jeda_perjalanan_menit'] : 30;
+                        ?>
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Jam Masuk Sekolah</label>
+                                <input type="time" name="jam_sekolah_mulai" class="form-control" value="<?= siswa_e($edMasuk ?: '07:00'); ?>" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Pulang (Senin–Kamis)</label>
+                                <input type="time" name="jam_pulang_sekolah" class="form-control" value="<?= siswa_e($edPulang ?: '12:30'); ?>" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Pulang Hari Jumat</label>
+                                <input type="time" name="jam_pulang_jumat" class="form-control" value="<?= siswa_e($edJumat ?: '11:30'); ?>" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Sekolah Hari Sabtu</label>
+                                <select name="sekolah_sabtu" class="form-select">
+                                    <option value="0" <?= !$edSabtuOn ? 'selected' : ''; ?>>Tidak (Libur Sabtu)</option>
+                                    <option value="1" <?= $edSabtuOn ? 'selected' : ''; ?>>Ya, Masuk Sabtu</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Pulang Hari Sabtu</label>
+                                <input type="time" name="jam_pulang_sabtu" class="form-control" value="<?= siswa_e($edSabtuJam ?: '11:30'); ?>">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Jeda Perjalanan (Menit)</label>
+                                <input type="number" name="jeda_perjalanan_menit" class="form-control" min="0" max="180" step="5" value="<?= $edJeda; ?>" required>
+                            </div>
                         </div>
 
                         <hr>
@@ -3231,11 +3368,38 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
     </div>
 
-    <?php if (!empty($s['id_pendaftaran'])): ?>
+    <?php if (!empty($regsDet)): ?>
     <!-- MODAL VERIFIKASI PENDAFTARAN & PENEMPATAN KELAS -->
     <?php
-    $id_paket_siswa = (int)($s['id_paket'] ?? 0);
+    // Prioritaskan pendaftaran Menunggu sebagai pilihan awal saat membuka modal verifikasi
+    $defaultRegVerif = $regsDet[0];
+    foreach ($regsDet as $rCand) {
+        if (($rCand['status_pendaftaran'] ?? '') === 'Menunggu') {
+            $defaultRegVerif = $rCand;
+            break;
+        }
+    }
+    $id_paket_siswa = (int)($defaultRegVerif['id_paket'] ?? 0);
     $opsi_kelas_siswa = $kelas_by_paket[$id_paket_siswa] ?? [];
+    $regsVerifPayload = [];
+    foreach ($regsDet as $rVer) {
+        $regsVerifPayload[(int)$rVer['id_pendaftaran']] = [
+            'id_pendaftaran'           => (int)$rVer['id_pendaftaran'],
+            'nomor_registrasi'         => $rVer['nomor_registrasi'],
+            'id_paket'                 => (int)$rVer['id_paket'],
+            'nama_paket'               => $rVer['nama_paket'] ?? '-',
+            'jenjang'                  => $rVer['jenjang_paket'] ?? ($s['jenjang'] ?? '-'),
+            'jenis_program'            => $rVer['jenis_program'] ?? '-',
+            'pilihan_hari'             => $rVer['pilihan_hari'] ?? '-',
+            'pilihan_jam'              => !empty($rVer['pilihan_jam']) ? date('H:i', strtotime($rVer['pilihan_jam'])) . ' WITA' : '',
+            'status_pendaftaran'       => $rVer['status_pendaftaran'] ?? 'Menunggu',
+            'status_dokumen'           => $rVer['status_dokumen'] ?? 'Belum Diunggah',
+            'alasan_penolakan_dokumen' => $rVer['alasan_penolakan_dokumen'] ?? '',
+            'bukti_url'                => !empty($rVer['bukti_siswa_aktif']) ? base_url('modules/pendaftaran/lihat_bukti.php?id=' . (int)$rVer['id_pendaftaran']) : '',
+            'id_kelas'                 => !empty($rVer['id_kelas']) ? (int)$rVer['id_kelas'] : '',
+            'nama_kelas'               => !empty($rVer['nama_kelas']) ? $rVer['nama_kelas'] : 'Belum ditempatkan',
+        ];
+    }
     ?>
     <div class="modal fade" id="modalVerifikasiSiswa<?= $id; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -3249,7 +3413,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                     <input type="hidden" name="csrf_token" value="<?= siswa_e($_SESSION['csrf_siswa']); ?>">
                     <input type="hidden" name="aksi" value="verifikasi_pendaftaran">
                     <input type="hidden" name="id_siswa" value="<?= $id; ?>">
-                    <input type="hidden" name="id_pendaftaran" value="<?= (int)$s['id_pendaftaran']; ?>">
 
                     <div class="modal-header siswa-modal-header">
                         <h5 class="modal-title">
@@ -3260,54 +3423,69 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                     </div>
 
                     <div class="modal-body">
-                        <div class="p-3 rounded mb-3" style="background:#E8FDFF;border:1px solid #bcece4;">
-                            <div class="fw-bold text-dark"><?= siswa_e($s['nama_lengkap']); ?></div>
-                            <div class="small text-muted">
-                                Paket: <strong><?= siswa_e($s['nama_paket'] ?? '-'); ?></strong> (<?= siswa_e($s['jenjang'] ?? '-'); ?> &bull; <?= siswa_e($s['jenis_program'] ?? '-'); ?>)
-                            </div>
-                            <div class="small text-muted">
-                                Jadwal Dipilih: <strong><?= siswa_e($s['pilihan_hari'] ?? '-'); ?></strong>
-                                <?= !empty($s['pilihan_jam']) ? date('H:i', strtotime($s['pilihan_jam'])) . ' WITA' : ''; ?>
-                            </div>
-                            <div class="small text-muted">
-                                Kelas Saat Ini: <strong><?= siswa_e($s['kelas_diikuti'] ?? 'Belum ditempatkan'); ?></strong>
-                            </div>
-                        </div>
-
-                        <?php if (!empty($s['bukti_siswa_aktif'])): ?>
-                            <div class="mb-3 text-center">
-                                <label class="form-label d-block text-start">Bukti Status Siswa Aktif (PNG)</label>
-                                <img src="<?= base_url('modules/pendaftaran/lihat_bukti.php?id=' . (int)$s['id_pendaftaran']); ?>"
-                                     alt="Bukti Siswa Aktif" class="img-thumbnail" style="max-height:170px;">
-                            </div>
-                        <?php endif; ?>
-
                         <div class="mb-3">
-                            <label class="form-label">Status Dokumen Siswa Aktif</label>
-                            <select name="status_dokumen" class="form-select select-status-dok-siswa" data-target="alasanDokSiswa<?= $id; ?>">
-                                <?php foreach (['Belum Diunggah', 'Menunggu Verifikasi', 'Diterima', 'Ditolak'] as $sdS): ?>
-                                    <option value="<?= $sdS; ?>" <?= (($s['status_dokumen'] ?? 'Belum Diunggah') === $sdS) ? 'selected' : ''; ?>><?= $sdS; ?></option>
+                            <label class="form-label">Pilih Pendaftaran / Paket</label>
+                            <select name="id_pendaftaran"
+                                    id="verif_reg_select_<?= $id; ?>"
+                                    class="form-select select-verifikasi-reg"
+                                    data-id-siswa="<?= $id; ?>"
+                                    data-regs="<?= siswa_e(json_encode($regsVerifPayload, JSON_UNESCAPED_UNICODE)); ?>"
+                                    required>
+                                <?php foreach ($regsDet as $rOpt): ?>
+                                    <option value="<?= (int)$rOpt['id_pendaftaran']; ?>" <?= ((int)$rOpt['id_pendaftaran'] === (int)$defaultRegVerif['id_pendaftaran']) ? 'selected' : ''; ?>>
+                                        <?= siswa_e($rOpt['nomor_registrasi'] . ' - ' . ($rOpt['nama_paket'] ?? '-') . ' (' . ($rOpt['status_pendaftaran'] ?? 'Menunggu') . ')'); ?>
+                                    </option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
 
-                        <div class="mb-3 <?= (($s['status_dokumen'] ?? '') === 'Ditolak') ? '' : 'd-none'; ?>" id="alasanDokSiswa<?= $id; ?>">
+                        <div class="p-3 rounded mb-3" style="background:#E8FDFF;border:1px solid #bcece4;">
+                            <div class="fw-bold text-dark"><?= siswa_e($s['nama_lengkap']); ?></div>
+                            <div class="small text-muted" id="verif_info_paket_<?= $id; ?>">
+                                Paket: <strong><?= siswa_e($defaultRegVerif['nama_paket'] ?? '-'); ?></strong> (<?= siswa_e($defaultRegVerif['jenjang_paket'] ?? ($s['jenjang'] ?? '-')); ?> &bull; <?= siswa_e($defaultRegVerif['jenis_program'] ?? '-'); ?>)
+                            </div>
+                            <div class="small text-muted" id="verif_info_jadwal_<?= $id; ?>">
+                                Preferensi Jadwal: <strong><?= siswa_e($defaultRegVerif['pilihan_hari'] ?? '-'); ?></strong>
+                                <?= !empty($defaultRegVerif['pilihan_jam']) ? date('H:i', strtotime($defaultRegVerif['pilihan_jam'])) . ' WITA' : ''; ?>
+                            </div>
+                            <div class="small text-muted" id="verif_info_kelas_<?= $id; ?>">
+                                Kelas Resmi Saat Ini: <strong><?= siswa_e(!empty($defaultRegVerif['nama_kelas']) ? $defaultRegVerif['nama_kelas'] : 'Belum ditempatkan'); ?></strong>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 text-center <?= !empty($defaultRegVerif['bukti_siswa_aktif']) ? '' : 'd-none'; ?>" id="verif_bukti_wrap_<?= $id; ?>">
+                            <label class="form-label d-block text-start">Bukti Status Siswa Aktif (PNG)</label>
+                            <img id="verif_bukti_img_<?= $id; ?>"
+                                 src="<?= !empty($defaultRegVerif['bukti_siswa_aktif']) ? base_url('modules/pendaftaran/lihat_bukti.php?id=' . (int)$defaultRegVerif['id_pendaftaran']) : ''; ?>"
+                                 alt="Bukti Siswa Aktif" class="img-thumbnail" style="max-height:170px;">
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Status Dokumen Siswa Aktif</label>
+                            <select name="status_dokumen" id="verif_status_dok_<?= $id; ?>" class="form-select select-status-dok-siswa" data-target="alasanDokSiswa<?= $id; ?>">
+                                <?php foreach (['Belum Diunggah', 'Menunggu Verifikasi', 'Diterima', 'Ditolak'] as $sdS): ?>
+                                    <option value="<?= $sdS; ?>" <?= (($defaultRegVerif['status_dokumen'] ?? 'Belum Diunggah') === $sdS) ? 'selected' : ''; ?>><?= $sdS; ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="mb-3 <?= (($defaultRegVerif['status_dokumen'] ?? '') === 'Ditolak') ? '' : 'd-none'; ?>" id="alasanDokSiswa<?= $id; ?>">
                             <label class="form-label text-danger">Alasan Penolakan Dokumen</label>
-                            <textarea name="alasan_penolakan_dokumen" class="form-control" rows="2" placeholder="Alasan penolakan jika dokumen ditolak..."><?= siswa_e($s['alasan_penolakan_dokumen'] ?? ''); ?></textarea>
+                            <textarea name="alasan_penolakan_dokumen" id="verif_alasan_dok_<?= $id; ?>" class="form-control" rows="2" placeholder="Alasan penolakan jika dokumen ditolak..."><?= siswa_e($defaultRegVerif['alasan_penolakan_dokumen'] ?? ''); ?></textarea>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label">Status Pendaftaran</label>
-                            <select name="status_pendaftaran" class="form-select" required>
-                                <option value="Menunggu" <?= ($s['status_pendaftaran'] ?? '') === 'Menunggu' ? 'selected' : ''; ?>>Menunggu</option>
-                                <option value="Diterima" <?= ($s['status_pendaftaran'] ?? '') === 'Diterima' ? 'selected' : ''; ?>>Diterima</option>
-                                <option value="Ditolak" <?= ($s['status_pendaftaran'] ?? '') === 'Ditolak' ? 'selected' : ''; ?>>Ditolak</option>
+                            <select name="status_pendaftaran" id="verif_status_reg_<?= $id; ?>" class="form-select select-verif-status" data-id-siswa="<?= $id; ?>" required>
+                                <option value="Menunggu" <?= ($defaultRegVerif['status_pendaftaran'] ?? '') === 'Menunggu' ? 'selected' : ''; ?>>Menunggu</option>
+                                <option value="Diterima" <?= ($defaultRegVerif['status_pendaftaran'] ?? '') === 'Diterima' ? 'selected' : ''; ?>>Diterima</option>
+                                <option value="Ditolak" <?= ($defaultRegVerif['status_pendaftaran'] ?? '') === 'Ditolak' ? 'selected' : ''; ?>>Ditolak</option>
                             </select>
                         </div>
 
-                        <div class="mb-2">
+                        <div class="mb-2" id="verif_kelas_wrap_<?= $id; ?>">
                             <label class="form-label">Tempatkan ke Kelas (Sesuai Paket)</label>
-                            <select name="id_kelas" class="form-select">
+                            <select name="id_kelas" id="verif_kelas_select_<?= $id; ?>" class="form-select" <?= (($defaultRegVerif['status_pendaftaran'] ?? '') !== 'Diterima') ? 'disabled' : ''; ?>>
                                 <option value="">Tidak mengubah / tempatkan nanti</option>
                                 <?php foreach ($opsi_kelas_siswa as $ok): ?>
                                     <?php
@@ -3320,20 +3498,14 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                         ? $ok['hari'] . ' ' . substr((string)$ok['jam_mulai'], 0, 5) . '-' . substr((string)$ok['jam_selesai'], 0, 5)
                                         : 'Belum dijadwalkan';
                                     ?>
-                                    <option value="<?= (int)$ok['id_kelas']; ?>" <?= ($sisa <= 0) ? 'disabled' : ''; ?>>
+                                    <option value="<?= (int)$ok['id_kelas']; ?>" <?= ($sisa <= 0) ? 'disabled' : ''; ?> <?= ((int)($defaultRegVerif['id_kelas'] ?? 0) === (int)$ok['id_kelas']) ? 'selected' : ''; ?>>
                                         <?= siswa_e($ok['nama_kelas']); ?> &bull; <?= siswa_e($jadwalStr); ?> &bull; <?= siswa_e($ok['nama_tutor'] ?? '-'); ?> (<?= $terisi; ?>/<?= $kap; ?> siswa<?= $sisa <= 0 ? ' - PENUH' : ''; ?>)
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <?php if (empty($opsi_kelas_siswa)): ?>
-                                <small class="text-warning-emphasis d-block mt-1">
-                                    Belum ada kelas aktif untuk paket ini. Buat kelas pada modul Kelas terlebih dahulu.
-                                </small>
-                            <?php else: ?>
-                                <small class="text-muted d-block mt-1">
-                                    Penempatan hanya diproses jika status pendaftaran dipilih <strong>Diterima</strong> dan kuota kelas masih tersedia.
-                                </small>
-                            <?php endif; ?>
+                            <small class="text-muted d-block mt-1" id="verif_kelas_help_<?= $id; ?>">
+                                Penempatan hanya diproses jika status pendaftaran dipilih <strong>Diterima</strong> dan kuota kelas masih tersedia.
+                            </small>
                         </div>
                     </div>
 
@@ -3529,6 +3701,44 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                             ></textarea>
                         </div>
 
+                    </div>
+
+                    <hr>
+
+                    <h6 class="fw-bold text-mint-deep mb-2">
+                        Jadwal Sekolah Reguler &amp; Jeda Perjalanan
+                    </h6>
+                    <p class="small text-muted mb-3">
+                        Terisi otomatis sesuai jenjang (dapat disesuaikan per siswa). Digunakan agar jam les tidak bentrok dengan jam sekolah dan perjalanan.
+                    </p>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Jam Masuk Sekolah</label>
+                            <input type="time" name="jam_sekolah_mulai" id="tambah_jam_masuk" class="form-control" value="07:00" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Pulang (Senin–Kamis)</label>
+                            <input type="time" name="jam_pulang_sekolah" id="tambah_jam_pulang" class="form-control" value="12:30" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Pulang Hari Jumat</label>
+                            <input type="time" name="jam_pulang_jumat" id="tambah_jam_jumat" class="form-control" value="11:30" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Sekolah Hari Sabtu</label>
+                            <select name="sekolah_sabtu" id="tambah_sekolah_sabtu" class="form-select">
+                                <option value="0" selected>Tidak (Libur Sabtu)</option>
+                                <option value="1">Ya, Masuk Sabtu</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Pulang Hari Sabtu</label>
+                            <input type="time" name="jam_pulang_sabtu" id="tambah_jam_sabtu" class="form-control" value="11:30">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Jeda Perjalanan (Menit)</label>
+                            <input type="number" name="jeda_perjalanan_menit" id="tambah_jeda_perjalanan" class="form-control" min="0" max="180" step="5" value="30" required>
+                        </div>
                     </div>
 
                     <hr>
@@ -3816,10 +4026,29 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /* Dropdown Jenjang & Kategori Sekolah (+ Opsi Lainnya) di Modal Tambah/Edit */
     const schoolOptionsMap = <?= json_encode($schoolOptionsMap, JSON_UNESCAPED_UNICODE); ?>;
+    const schoolHoursDefaults = {
+        TK:  { masuk: '08:00', pulang: '10:30', jumat: '10:30', sabtu: '0', pulangSabtu: '10:30' },
+        SD:  { masuk: '07:00', pulang: '12:30', jumat: '11:30', sabtu: '0', pulangSabtu: '11:30' },
+        SMP: { masuk: '07:00', pulang: '13:30', jumat: '11:30', sabtu: '0', pulangSabtu: '11:30' },
+        SMA: { masuk: '07:00', pulang: '15:00', jumat: '11:30', sabtu: '0', pulangSabtu: '11:30' }
+    };
     document.querySelectorAll('.siswa-jenjang-select').forEach(function (selJ) {
         selJ.addEventListener('change', function () {
             const targetKat = document.getElementById(this.dataset.targetKat);
             const targetLain = document.getElementById(this.dataset.targetLain);
+            if (this.dataset.targetKat === 'tambah_kat_sek' && schoolHoursDefaults[this.value]) {
+                const def = schoolHoursDefaults[this.value];
+                const mEl = document.getElementById('tambah_jam_masuk');
+                const pEl = document.getElementById('tambah_jam_pulang');
+                const jEl = document.getElementById('tambah_jam_jumat');
+                const sEl = document.getElementById('tambah_sekolah_sabtu');
+                const sbEl = document.getElementById('tambah_jam_sabtu');
+                if (mEl) mEl.value = def.masuk;
+                if (pEl) pEl.value = def.pulang;
+                if (jEl) jEl.value = def.jumat;
+                if (sEl) sEl.value = def.sabtu;
+                if (sbEl) sbEl.value = def.pulangSabtu;
+            }
             if (!targetKat) return;
             const opts = schoolOptionsMap[this.value] || [];
             targetKat.innerHTML = '<option value="">Pilih Kategori / Sekolah</option>';
@@ -3860,6 +4089,121 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 w.classList.add('d-none');
                 if (ta) ta.required = false;
+            }
+        });
+    });
+
+    /* Sinkronisasi Modal Verifikasi Multi-Pendaftaran & Penempatan Kelas */
+    const kelasByPaketMap = <?= json_encode($kelas_by_paket, JSON_UNESCAPED_UNICODE); ?>;
+    function syncVerifKelasState(idSiswa) {
+        const stEl = document.getElementById('verif_status_reg_' + idSiswa);
+        const klEl = document.getElementById('verif_kelas_select_' + idSiswa);
+        const helpEl = document.getElementById('verif_kelas_help_' + idSiswa);
+        if (!stEl || !klEl) return;
+        const isDiterima = (stEl.value === 'Diterima');
+        klEl.disabled = !isDiterima;
+        if (!isDiterima) {
+            klEl.value = '';
+            if (helpEl) {
+                helpEl.innerHTML = 'Status bukan <strong>Diterima</strong>: siswa tidak akan ditempatkan ke kelas dan keanggotaan kelas terkait paket ini akan dilepas.';
+            }
+        } else if (helpEl) {
+            helpEl.innerHTML = 'Penempatan hanya diproses jika status pendaftaran dipilih <strong>Diterima</strong> dan kuota kelas masih tersedia.';
+        }
+    }
+
+    function applyVerifRegSelection(idSiswa, regId) {
+        const regSel = document.getElementById('verif_reg_select_' + idSiswa);
+        if (!regSel) return;
+        let regsMap = {};
+        try { regsMap = JSON.parse(regSel.dataset.regs || '{}'); } catch (e) {}
+        const reg = regsMap[String(regId)];
+        if (!reg) return;
+
+        const infoPaket = document.getElementById('verif_info_paket_' + idSiswa);
+        const infoJadwal = document.getElementById('verif_info_jadwal_' + idSiswa);
+        const infoKelas = document.getElementById('verif_info_kelas_' + idSiswa);
+        if (infoPaket) infoPaket.innerHTML = 'Paket: <strong>' + (reg.nama_paket || '-') + '</strong> (' + (reg.jenjang || '-') + ' &bull; ' + (reg.jenis_program || '-') + ')';
+        if (infoJadwal) infoJadwal.innerHTML = 'Preferensi Jadwal: <strong>' + (reg.pilihan_hari || '-') + '</strong> ' + (reg.pilihan_jam || '');
+        if (infoKelas) infoKelas.innerHTML = 'Kelas Resmi Saat Ini: <strong>' + (reg.nama_kelas || 'Belum ditempatkan') + '</strong>';
+
+        const buktiWrap = document.getElementById('verif_bukti_wrap_' + idSiswa);
+        const buktiImg = document.getElementById('verif_bukti_img_' + idSiswa);
+        if (buktiWrap && buktiImg) {
+            if (reg.bukti_url) {
+                buktiImg.src = reg.bukti_url;
+                buktiWrap.classList.remove('d-none');
+            } else {
+                buktiImg.src = '';
+                buktiWrap.classList.add('d-none');
+            }
+        }
+
+        const sdEl = document.getElementById('verif_status_dok_' + idSiswa);
+        const alEl = document.getElementById('verif_alasan_dok_' + idSiswa);
+        const alWrap = document.getElementById('alasanDokSiswa' + idSiswa);
+        if (sdEl) sdEl.value = reg.status_dokumen || 'Belum Diunggah';
+        if (alEl) alEl.value = reg.alasan_penolakan_dokumen || '';
+        if (alWrap) alWrap.classList.toggle('d-none', (reg.status_dokumen || '') !== 'Ditolak');
+
+        const stEl = document.getElementById('verif_status_reg_' + idSiswa);
+        if (stEl) stEl.value = reg.status_pendaftaran || 'Menunggu';
+
+        const klEl = document.getElementById('verif_kelas_select_' + idSiswa);
+        if (klEl) {
+            klEl.innerHTML = '<option value="">Tidak mengubah / tempatkan nanti</option>';
+            const listK = kelasByPaketMap[String(reg.id_paket)] || [];
+            listK.forEach(function (ok) {
+                let kap = parseInt(ok.kapasitas_ruangan || 0, 10);
+                const maxK = parseInt(ok.max_siswa || 0, 10);
+                if (maxK > 0 && (kap <= 0 || maxK < kap)) kap = maxK;
+                const terisi = parseInt(ok.jumlah_siswa || 0, 10);
+                const sisa = Math.max(0, kap - terisi);
+                const jadwalStr = ok.hari
+                    ? ok.hari + ' ' + String(ok.jam_mulai || '').slice(0, 5) + '-' + String(ok.jam_selesai || '').slice(0, 5)
+                    : 'Belum dijadwalkan';
+                const opt = document.createElement('option');
+                opt.value = String(ok.id_kelas);
+                opt.textContent = ok.nama_kelas + ' • ' + jadwalStr + ' • ' + (ok.nama_tutor || '-') + ' (' + terisi + '/' + kap + ' siswa' + (sisa <= 0 ? ' - PENUH' : '') + ')';
+                if (sisa <= 0 && String(reg.id_kelas) !== String(ok.id_kelas)) opt.disabled = true;
+                if (String(reg.id_kelas) === String(ok.id_kelas)) opt.selected = true;
+                klEl.appendChild(opt);
+            });
+        }
+        syncVerifKelasState(idSiswa);
+    }
+
+    document.querySelectorAll('.select-verifikasi-reg').forEach(function (selR) {
+        selR.addEventListener('change', function () {
+            applyVerifRegSelection(this.dataset.idSiswa, this.value);
+        });
+    });
+
+    document.querySelectorAll('.select-verif-status').forEach(function (selS) {
+        selS.addEventListener('change', function () {
+            syncVerifKelasState(this.dataset.idSiswa);
+        });
+    });
+
+    document.querySelectorAll('.btn-open-verify-reg').forEach(function (btnV) {
+        btnV.addEventListener('click', function () {
+            const idS = this.dataset.idSiswa;
+            const idP = this.dataset.idPendaftaran;
+            const detailEl = document.getElementById('modalDetailSiswa' + idS);
+            const verifEl = document.getElementById('modalVerifikasiSiswa' + idS);
+            const regSel = document.getElementById('verif_reg_select_' + idS);
+            if (regSel && idP) {
+                regSel.value = idP;
+                applyVerifRegSelection(idS, idP);
+            }
+            if (detailEl) {
+                const inst = bootstrap.Modal.getInstance(detailEl);
+                if (inst) inst.hide();
+            }
+            if (verifEl) {
+                setTimeout(function () {
+                    bootstrap.Modal.getOrCreateInstance(verifEl).show();
+                }, 180);
             }
         });
     });

@@ -12,6 +12,7 @@ define('BASEPATH', dirname(__DIR__));
 require_once BASEPATH . '/config/helper.php';
 require_once BASEPATH . '/includes/profile_helper.php';
 require_once BASEPATH . '/includes/paket_data_helper.php';
+require_once BASEPATH . '/includes/jadwal_calendar_helper.php';
 
 require_login();
 
@@ -31,11 +32,15 @@ if (!$profileData) {
 }
 
 // DATA PENGGUNA
-$nama_pengguna    = $profileData['user']['nama_lengkap'] ?? ($_SESSION['nama_lengkap'] ?? 'Pengguna');
-$username         = $profileData['user']['username'] ?? ($_SESSION['username'] ?? '-');
-$email            = $profileData['user']['email'] ?? ($_SESSION['email'] ?? '-');
-$id_siswa         = (int)($profileData['user']['id_siswa'] ?? ($_SESSION['id_siswa'] ?? 0));
-$avatar_url_siswa = get_user_avatar_url($profileData['user']['foto'] ?? null);
+$nama_pengguna       = $profileData['user']['nama_lengkap'] ?? ($_SESSION['nama_lengkap'] ?? 'Pengguna');
+$username            = $profileData['user']['username'] ?? ($_SESSION['username'] ?? '-');
+$email               = $profileData['user']['email'] ?? ($_SESSION['email'] ?? '-');
+$id_siswa            = (int)($profileData['user']['id_siswa'] ?? ($_SESSION['id_siswa'] ?? 0));
+$siswa_profile       = $profileData['siswa'] ?? null;
+$jenjang_siswa_login = $id_siswa > 0
+    ? normalize_jenjang_pendidikan($siswa_profile['jenjang'] ?? '')
+    : '';
+$avatar_url_siswa    = get_user_avatar_url($profileData['user']['foto'] ?? null);
 
 if (empty($_SESSION['csrf_portal_siswa'])) {
     $_SESSION['csrf_portal_siswa'] = bin2hex(random_bytes(32));
@@ -75,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'pilih_p
         $pdo->beginTransaction();
 
         $stmtS = $pdo->prepare("
-            SELECT id_siswa, nama_lengkap, status_siswa
+            SELECT id_siswa, nama_lengkap, jenjang, status_siswa
             FROM siswa
             WHERE id_siswa = :sid
             LIMIT 1
@@ -90,17 +95,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'pilih_p
             throw new RuntimeException('Status siswa sedang Nonaktif sehingga tidak dapat menambah paket baru.');
         }
 
+        $jenjangSiswaDb = normalize_jenjang_pendidikan($siswaRow['jenjang'] ?? '');
+        if ($jenjangSiswaDb === '') {
+            throw new RuntimeException('Jenjang pendidikan pada profil siswa belum terdaftar atau tidak valid. Silakan hubungi Admin.');
+        }
+
         $stmtP = $pdo->prepare("
             SELECT id_paket, kode_paket, nama_paket, jenjang, harga, durasi, status
             FROM paket_belajar
             WHERE id_paket = :pid
-              AND LOWER(status) = 'aktif'
             LIMIT 1
         ");
         $stmtP->execute([':pid' => $id_paket_post]);
         $paketRow = $stmtP->fetch(PDO::FETCH_ASSOC);
         if (!$paketRow) {
-            throw new RuntimeException('Paket belajar tidak ditemukan atau sedang tidak aktif.');
+            throw new RuntimeException('Paket belajar tidak ditemukan.');
+        }
+        if (!is_paket_allowed_for_student_jenjang($jenjangSiswaDb, (string)($paketRow['jenjang'] ?? ''))) {
+            throw new RuntimeException('Paket yang Anda pilih tidak sesuai dengan jenjang pendidikan Anda.');
+        }
+        if (strtolower(trim((string)($paketRow['status'] ?? ''))) !== 'aktif') {
+            throw new RuntimeException('Paket belajar sedang tidak aktif.');
         }
 
         // Cegah penambahan paket yang sama berulang apabila masih aktif atau menunggu verifikasi
@@ -143,15 +158,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'pilih_p
 
         if ($id_jadwal_post && $id_jadwal_post > 0) {
             $stmtJ = $pdo->prepare("
-                SELECT j.id_jadwal, j.hari, j.jam_mulai, j.jam_selesai,
+                SELECT j.id_jadwal, j.hari, j.tanggal, j.jam_mulai, j.jam_selesai,
                        k.id_kelas, k.nama_kelas, k.max_siswa, r.kapasitas AS kapasitas_ruangan
                 FROM jadwal j
                 INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+                LEFT JOIN tutor t ON t.id_tutor = j.id_tutor
                 LEFT JOIN ruangan r ON r.id_ruangan = COALESCE(j.id_ruangan, k.id_ruangan)
                 WHERE j.id_jadwal = :id_jadwal
                   AND k.id_paket = :id_paket
                   AND j.status_jadwal = 'Aktif'
                   AND k.status_kelas = 'Aktif'
+                  AND (t.id_tutor IS NULL OR t.status_tutor = 'Aktif')
+                  AND (r.id_ruangan IS NULL OR r.status_ruangan = 'Aktif')
                 LIMIT 1
                 FOR UPDATE
             ");
@@ -182,23 +200,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'pilih_p
                 throw new RuntimeException("Kuota kelas {$jRow['nama_kelas']} sudah penuh ({$terisi}/{$kap}). Silakan pilih jadwal lain.");
             }
 
-            // Cek bentrok jadwal dengan kelas lain yang sudah diikuti siswa
+            // Cek bentrok jadwal dengan kelas lain yang sudah diikuti siswa (sadar tanggal)
+            $jRowTgl = !empty($jRow['tanggal']) ? $jRow['tanggal'] : null;
             $stmtBentrok = $pdo->prepare("
-                SELECT k2.nama_kelas, j2.hari, j2.jam_mulai, j2.jam_selesai
+                SELECT k2.nama_kelas, j2.hari, j2.tanggal, j2.jam_mulai, j2.jam_selesai
                 FROM anggota_kelas ak
                 INNER JOIN jadwal j2 ON j2.id_kelas = ak.id_kelas AND j2.status_jadwal = 'Aktif'
                 INNER JOIN kelas k2 ON k2.id_kelas = ak.id_kelas
                 WHERE ak.id_siswa = ?
                   AND ak.id_kelas <> ?
-                  AND j2.hari = ?
+                  AND (
+                      (j2.tanggal IS NOT NULL AND ? IS NOT NULL AND j2.tanggal = ?)
+                      OR ((j2.tanggal IS NULL OR ? IS NULL) AND j2.hari = ?)
+                  )
                   AND j2.jam_mulai < ?
                   AND j2.jam_selesai > ?
                 LIMIT 1
             ");
-            $stmtBentrok->execute([$id_siswa, $id_kelas_pick, $jRow['hari'], $jRow['jam_selesai'], $jRow['jam_mulai']]);
+            $stmtBentrok->execute([$id_siswa, $id_kelas_pick, $jRowTgl, $jRowTgl, $jRowTgl, $jRow['hari'], $jRow['jam_selesai'], $jRow['jam_mulai']]);
             if ($b = $stmtBentrok->fetch(PDO::FETCH_ASSOC)) {
+                $tglB = !empty($b['tanggal']) ? ' ' . $b['tanggal'] : '';
                 throw new RuntimeException(
-                    "Jadwal yang dipilih bentrok dengan kelas {$b['nama_kelas']} ({$b['hari']} " . substr($b['jam_mulai'], 0, 5) . "-" . substr($b['jam_selesai'], 0, 5) . ")."
+                    "Jadwal yang dipilih bentrok dengan kelas {$b['nama_kelas']} ({$b['hari']}{$tglB} " . substr($b['jam_mulai'], 0, 5) . "-" . substr($b['jam_selesai'], 0, 5) . ")."
                 );
             }
         } elseif ($availableScheduleCount > 0) {
@@ -224,8 +247,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'pilih_p
             ':nomor'     => $nomor_reg,
             ':id_siswa'  => $id_siswa,
             ':id_paket'  => $id_paket_post,
-            ':id_kelas'  => $id_kelas_pick,
-            ':id_jadwal' => $id_jadwal_pick,
+            ':id_kelas'  => null,
+            ':id_jadwal' => null,
             ':periode'   => $periode_now,
             ':program'   => $jenis_program,
             ':hari'      => $pilihan_hari,
@@ -511,7 +534,7 @@ $error_jadwal        = '';
 
 if ($id_siswa > 0) {
     try {
-        // Ambil semua kelas aktif yang diikuti siswa
+        // Ambil semua kelas aktif yang diikuti siswa (hanya dari pendaftaran berstatus Diterima)
         $stmtDaftarKelas = $pdo->prepare("
             SELECT
                 k.id_kelas,
@@ -532,28 +555,44 @@ if ($id_siswa > 0) {
             LEFT JOIN ruangan r
                 ON r.id_ruangan = k.id_ruangan
             WHERE ak.id_siswa = :id_siswa
+              AND (
+                  k.id_paket IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pendaftaran pd_ok
+                      WHERE pd_ok.id_siswa = ak.id_siswa
+                        AND pd_ok.id_paket = k.id_paket
+                        AND pd_ok.status_pendaftaran = 'Diterima'
+                  )
+              )
             ORDER BY ak.id_anggota DESC
         ");
         $stmtDaftarKelas->execute(['id_siswa' => $id_siswa]);
         $daftar_kelas_siswa = $stmtDaftarKelas->fetchAll(PDO::FETCH_ASSOC);
 
-        // Ambil seluruh jadwal aktif dari tabel `jadwal` sesuai kelas yang diikuti siswa
+        // Ambil seluruh jadwal aktif dari tabel `jadwal` sesuai kelas yang sah diikuti siswa (status Diterima)
         $stmtJadwal = $pdo->prepare("
             SELECT
                 j.id_jadwal,
+                j.kode_jadwal,
                 j.hari,
+                j.tanggal,
+                j.periode,
                 j.jam_mulai,
                 j.jam_selesai,
                 j.status_jadwal,
+                j.metode_pembuatan,
                 k.id_kelas,
                 k.kode_kelas,
                 k.nama_kelas,
                 k.status_kelas,
                 pb.nama_paket,
                 pb.jenjang,
+                pb.jenjang AS jenjang_paket,
                 t.nama_tutor,
                 t.keahlian AS mata_pelajaran,
                 r.nama_ruangan,
+                r.kapasitas,
                 r.lokasi
             FROM anggota_kelas ak
             INNER JOIN kelas k
@@ -569,39 +608,62 @@ if ($id_siswa > 0) {
             LEFT JOIN ruangan r
                 ON r.id_ruangan = COALESCE(j.id_ruangan, k.id_ruangan)
             WHERE ak.id_siswa = :id_siswa
+              AND (
+                  k.id_paket IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pendaftaran pd_ok
+                      WHERE pd_ok.id_siswa = ak.id_siswa
+                        AND pd_ok.id_paket = k.id_paket
+                        AND pd_ok.status_pendaftaran = 'Diterima'
+                  )
+              )
             ORDER BY
+                (j.tanggal IS NULL) ASC,
+                j.tanggal ASC,
                 FIELD(j.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'),
                 j.jam_mulai ASC
         ");
         $stmtJadwal->execute(['id_siswa' => $id_siswa]);
         $daftar_jadwal_siswa = $stmtJadwal->fetchAll(PDO::FETCH_ASSOC);
 
-        // Tentukan jadwal belajar terdekat dari hari & jam saat ini
+        // Tentukan jadwal belajar terdekat dari tanggal/hari & jam saat ini
         if (!empty($daftar_jadwal_siswa)) {
-            $dayOrder = [
-                'Senin'  => 1,
-                'Selasa' => 2,
-                'Rabu'   => 3,
-                'Kamis'  => 4,
-                'Jumat'  => 5,
-                'Sabtu'  => 6,
-                'Minggu' => 7,
-            ];
-            $todayNum = (int)date('N');
-            $nowTime  = date('H:i:s');
-            $bestDiff = PHP_INT_MAX;
-
+            $todayDate = date('Y-m-d');
+            $nowTime = date('H:i:s');
+            $bestTimestamp = PHP_INT_MAX;
             foreach ($daftar_jadwal_siswa as $jdItem) {
-                $dNum = $dayOrder[$jdItem['hari']] ?? 8;
-                $dayDelta = ($dNum - $todayNum + 7) % 7;
-                if ($dayDelta === 0 && (string)$jdItem['jam_selesai'] < $nowTime) {
-                    $dayDelta = 7;
+                if (!empty($jdItem['tanggal'])) {
+                    $dtStr = $jdItem['tanggal'] . ' ' . $jdItem['jam_mulai'];
+                    if ($jdItem['tanggal'] > $todayDate || ($jdItem['tanggal'] === $todayDate && (string)$jdItem['jam_selesai'] >= $nowTime)) {
+                        $tsItem = strtotime($dtStr);
+                        if ($tsItem !== false && $tsItem < $bestTimestamp) {
+                            $bestTimestamp = $tsItem;
+                            $jadwal_terdekat = $jdItem;
+                        }
+                    }
                 }
-                $timeMinutes = ((int)substr((string)$jdItem['jam_mulai'], 0, 2) * 60) + (int)substr((string)$jdItem['jam_mulai'], 3, 2);
-                $score = ($dayDelta * 1440) + $timeMinutes;
-                if ($score < $bestDiff) {
-                    $bestDiff = $score;
-                    $jadwal_terdekat = $jdItem;
+            }
+            if ($jadwal_terdekat === null) {
+                $dayOrder = [
+                    'Senin'  => 1, 'Selasa' => 2, 'Rabu'   => 3,
+                    'Kamis'  => 4, 'Jumat'  => 5, 'Sabtu'  => 6, 'Minggu' => 7,
+                ];
+                $todayNum = (int)date('N');
+                $bestDiff = PHP_INT_MAX;
+
+                foreach ($daftar_jadwal_siswa as $jdItem) {
+                    $dNum = $dayOrder[$jdItem['hari']] ?? 8;
+                    $dayDelta = ($dNum - $todayNum + 7) % 7;
+                    if ($dayDelta === 0 && (string)$jdItem['jam_selesai'] < $nowTime) {
+                        $dayDelta = 7;
+                    }
+                    $timeMinutes = ((int)substr((string)$jdItem['jam_mulai'], 0, 2) * 60) + (int)substr((string)$jdItem['jam_mulai'], 3, 2);
+                    $score = ($dayDelta * 1440) + $timeMinutes;
+                    if ($score < $bestDiff) {
+                        $bestDiff = $score;
+                        $jadwal_terdekat = $jdItem;
+                    }
                 }
             }
         }
@@ -703,16 +765,20 @@ $siswa_paket_overview  = get_student_paket_overview($pdo, $id_siswa);
 $paket_tersedia_list   = [];
 $jadwal_by_paket_siswa = [];
 $enrolled_paket_ids    = [];
-foreach ($siswa_paket_overview['paket_diikuti'] as $pkIk) {
-    $enrolled_paket_ids[(int)$pkIk['id_paket']] = $pkIk['status_pendaftaran'];
+foreach ($siswa_paket_overview['riwayat_paket'] as $pkRw) {
+    $stPkRw = $pkRw['status_pendaftaran'] ?? '';
+    if (in_array($stPkRw, ['Diterima', 'Menunggu'], true)) {
+        $pidRw = (int)$pkRw['id_paket'];
+        if (!isset($enrolled_paket_ids[$pidRw]) || $stPkRw === 'Diterima') {
+            $enrolled_paket_ids[$pidRw] = $stPkRw;
+        }
+    }
 }
 
 if ($page === 'paket') {
-    $paket_tersedia_list = $pdo->query("
-        SELECT *
-        FROM paket_belajar
-        ORDER BY FIELD(status, 'aktif', 'nonaktif'), FIELD(jenjang, 'TK', 'SD', 'SMP', 'SMA', 'Semua'), nama_paket ASC
-    ")->fetchAll(PDO::FETCH_ASSOC);
+    $paket_tersedia_list = ($id_siswa > 0 && $jenjang_siswa_login !== '')
+        ? get_paket_tersedia_by_jenjang($pdo, $jenjang_siswa_login)
+        : [];
     $jadwal_by_paket_siswa = get_jadwal_by_paket_map($pdo);
 }
 
@@ -1577,14 +1643,25 @@ $notif_all_page_items = ($page === 'notifikasi')
         <?php if ($page === 'dashboard'): ?>
 
             <?php
-            $paketAktifList = $siswa_paket_overview['paket_diikuti'] ?? [];
-            $jumlahPaketAktif = count($paketAktifList);
-            $namaPaketUtama = $jumlahPaketAktif > 0 ? ($paketAktifList[0]['nama_paket'] ?? '-') : 'Belum ada paket';
+            $paketAktifList      = $siswa_paket_overview['paket_diikuti'] ?? [];
+            $paketMenungguList   = $siswa_paket_overview['paket_menunggu'] ?? [];
+            $jumlahPaketAktif    = count($paketAktifList);
+            $jumlahPaketMenunggu = count($paketMenungguList);
+            $namaPaketUtama      = $jumlahPaketAktif > 0
+                ? ($paketAktifList[0]['nama_paket'] ?? '-')
+                : ($jumlahPaketMenunggu > 0 ? 'Menunggu Verifikasi' : 'Belum ada paket');
             ?>
 
             <section class="welcome-card">
                 <h2>Halo, <?= e_siswa($nama_pengguna) ?>!</h2>
-                <p>Selamat datang kembali di Portal Siswa Smart Education Parepare.</p>
+                <p>
+                    Selamat datang kembali di Portal Siswa Smart Education Parepare.
+                    <?php if ($jenjang_siswa_login !== ''): ?>
+                        <span class="badge ms-1" style="background:#FFFFFF;color:#173B38;border:1px solid #98EDE1;">
+                            Jenjang Pendidikan: <?= e_siswa($jenjang_siswa_login) ?>
+                        </span>
+                    <?php endif; ?>
+                </p>
             </section>
 
             <!-- 3 KARTU RINGKASAN UTAMA -->
@@ -1599,7 +1676,15 @@ $notif_all_page_items = ($page === 'notifikasi')
                                 <span>Paket Belajar Diikuti</span>
                                 <strong><?= e_siswa($namaPaketUtama) ?></strong>
                                 <small>
-                                    <?= $jumlahPaketAktif > 1 ? ('+' . ($jumlahPaketAktif - 1) . ' paket lainnya aktif/terdaftar') : ($jumlahPaketAktif === 1 ? e_siswa($paketAktifList[0]['status_pendaftaran'] ?? 'Aktif') : 'Pilih paket belajar') ?>
+                                    <?php if ($jumlahPaketAktif > 1): ?>
+                                        +<?= $jumlahPaketAktif - 1 ?> paket lainnya Diterima<?= $jumlahPaketMenunggu > 0 ? ' &bull; ' . $jumlahPaketMenunggu . ' Menunggu' : '' ?>
+                                    <?php elseif ($jumlahPaketAktif === 1): ?>
+                                        Status: Diterima<?= $jumlahPaketMenunggu > 0 ? ' &bull; ' . $jumlahPaketMenunggu . ' Menunggu verifikasi' : '' ?>
+                                    <?php elseif ($jumlahPaketMenunggu > 0): ?>
+                                        <?= $jumlahPaketMenunggu ?> pendaftaran berstatus Menunggu
+                                    <?php else: ?>
+                                        Pilih paket belajar
+                                    <?php endif; ?>
                                 </small>
                             </div>
                         </div>
@@ -1649,7 +1734,9 @@ $notif_all_page_items = ($page === 'notifikasi')
                         <?php if ($jadwal_terdekat): ?>
                             <div class="p-3 rounded-3" style="background:#E8FDFF;border:1px solid #98EDE1;color:#000000;">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <span class="badge bg-white text-dark border fw-bold"><?= e_siswa($jadwal_terdekat['hari']) ?></span>
+                                    <span class="badge bg-white text-dark border fw-bold">
+                                        <?= !empty($jadwal_terdekat['tanggal']) ? e_siswa(format_tanggal($jadwal_terdekat['tanggal'], true)) : e_siswa($jadwal_terdekat['hari']) ?>
+                                    </span>
                                     <span class="fw-bold small">
                                         <?= e_siswa(date('H:i', strtotime($jadwal_terdekat['jam_mulai']))) ?> - <?= e_siswa(date('H:i', strtotime($jadwal_terdekat['jam_selesai']))) ?> WITA
                                     </span>
@@ -1726,15 +1813,15 @@ $notif_all_page_items = ($page === 'notifikasi')
         <?php elseif ($page === 'paket'): ?>
 
             <div class="content-heading">
-                <h1>Paket Belajar</h1>
-                <p>Lihat detail paket belajar, tambah atau pilih paket baru, dan pantau riwayat paket Anda.</p>
+                <h1></h1>
+                <p></p>
             </div>
 
-            <!-- PAKET YANG SEDANG DIIKUTI -->
+            <!-- PAKET YANG SEDANG DIIKUTI (HANYA BERSTATUS DITERIMA) -->
             <div class="panel-card mb-4">
                 <div class="panel-heading">
                     <h3><i class="bi bi-bookmark-star-fill"></i> Paket yang Sedang Diikuti</h3>
-                    <span class="panel-badge"><?= count($siswa_paket_overview['paket_diikuti']) ?> Paket</span>
+                    <span class="panel-badge"><?= count($siswa_paket_overview['paket_diikuti']) ?> Paket Aktif</span>
                 </div>
 
                 <?php if (!empty($siswa_paket_overview['paket_diikuti'])): ?>
@@ -1744,9 +1831,7 @@ $notif_all_page_items = ($page === 'notifikasi')
                                 <div class="p-3 rounded-3 h-100" style="background:#E8FDFF;border:1px solid #98EDE1;color:#000000;">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                         <span class="badge bg-white text-dark border"><?= e_siswa($pkIkut['nomor_registrasi']) ?></span>
-                                        <span class="badge <?= ($pkIkut['status_pendaftaran'] === 'Diterima') ? 'bg-success' : 'bg-warning text-dark' ?>">
-                                            <?= e_siswa($pkIkut['status_pendaftaran']) ?>
-                                        </span>
+                                        <span class="badge bg-success">Diterima</span>
                                     </div>
                                     <h5 class="fw-bold mb-1" style="color:#000000;font-size:15px;"><?= e_siswa($pkIkut['nama_paket']) ?></h5>
                                     <div class="small mb-2" style="color:#000000;">
@@ -1755,9 +1840,15 @@ $notif_all_page_items = ($page === 'notifikasi')
                                         &bull; <?= e_siswa($pkIkut['jenis_program']) ?>
                                     </div>
                                     <div class="small mb-1">
-                                        <strong>Kelas:</strong> <?= e_siswa($pkIkut['nama_kelas'] ?? 'Menunggu penempatan kelas') ?>
-                                        <?php if (!empty($pkIkut['jadwal_hari'])): ?>
-                                            (<?= e_siswa($pkIkut['jadwal_hari'] . ' ' . substr((string)$pkIkut['jam_mulai'], 0, 5) . '-' . substr((string)$pkIkut['jam_selesai'], 0, 5)) ?> WITA)
+                                        <?php if (!empty($pkIkut['is_penempatan_sah']) && !empty($pkIkut['nama_kelas'])): ?>
+                                            <strong>Kelas:</strong> <?= e_siswa($pkIkut['nama_kelas']) ?>
+                                            <?php if (!empty($pkIkut['jadwal_hari'])): ?>
+                                                (<?= e_siswa($pkIkut['jadwal_hari'] . ' ' . substr((string)$pkIkut['jam_mulai'], 0, 5) . '-' . substr((string)$pkIkut['jam_selesai'], 0, 5)) ?> WITA<?= !empty($pkIkut['nama_tutor']) ? ' &bull; ' . e_siswa($pkIkut['nama_tutor']) : '' ?><?= !empty($pkIkut['nama_ruangan']) ? ' &bull; ' . e_siswa($pkIkut['nama_ruangan']) : '' ?>)
+                                            <?php else: ?>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">Belum dijadwalkan</span>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <strong>Kelas:</strong> <span class="text-muted">Menunggu penempatan kelas oleh Admin</span>
                                         <?php endif; ?>
                                     </div>
                                     <?php if (!empty($pkIkut['fasilitas'])): ?>
@@ -1770,15 +1861,61 @@ $notif_all_page_items = ($page === 'notifikasi')
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted mb-0">Belum ada paket belajar yang sedang diikuti saat ini.</p>
+                    <p class="text-muted mb-0">Belum ada paket belajar berstatus Diterima yang sedang diikuti saat ini.</p>
                 <?php endif; ?>
             </div>
+
+            <?php if (!empty($siswa_paket_overview['paket_menunggu'])): ?>
+                <!-- PENDAFTARAN PAKET MENUNGGU VERIFIKASI -->
+                <div class="panel-card mb-4">
+                    <div class="panel-heading">
+                        <h3><i class="bi bi-hourglass-split text-warning"></i> Pendaftaran Menunggu Verifikasi</h3>
+                        <span class="panel-badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><?= count($siswa_paket_overview['paket_menunggu']) ?> Menunggu</span>
+                    </div>
+
+                    <div class="row g-3">
+                        <?php foreach ($siswa_paket_overview['paket_menunggu'] as $pkWait): ?>
+                            <div class="col-md-6">
+                                <div class="p-3 rounded-3 h-100" style="background:#FFFDF5;border:1px solid #F2DF9F;color:#000000;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="badge bg-white text-dark border"><?= e_siswa($pkWait['nomor_registrasi']) ?></span>
+                                        <span class="badge bg-warning text-dark">Menunggu</span>
+                                    </div>
+                                    <h5 class="fw-bold mb-1" style="color:#000000;font-size:15px;"><?= e_siswa($pkWait['nama_paket']) ?></h5>
+                                    <div class="small mb-2" style="color:#000000;">
+                                        <strong><?= format_rupiah($pkWait['harga']) ?></strong> / <?= e_siswa($pkWait['durasi'] ?: '1 Bulan') ?>
+                                        &bull; Jenjang <?= e_siswa($pkWait['jenjang']) ?>
+                                        &bull; <?= e_siswa($pkWait['jenis_program']) ?>
+                                    </div>
+                                    <div class="small text-muted">
+                                        <i class="bi bi-info-circle me-1 text-warning"></i>
+                                        <strong>Kelas &amp; Jadwal:</strong> Belum ditempatkan. Kelas, tutor, jadwal, dan ruangan akan aktif setelah pendaftaran diverifikasi dan berstatus <strong>Diterima</strong>.
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
 
             <!-- DAFTAR PAKET BELAJAR TERSEDIA -->
             <div class="panel-card mb-4">
                 <div class="panel-heading">
-                    <h3><i class="bi bi-journals"></i> Daftar Paket Belajar Tersedia</h3>
-                    <span class="panel-badge"><?= count($paket_tersedia_list) ?> Paket</span>
+                    <div>
+                        <h3><i class="bi bi-journals"></i> Daftar Paket Belajar Tersedia</h3>
+                        <small class="text-muted">
+                            Menampilkan paket belajar khusus jenjang pendidikan Anda:
+                            <strong style="color:#173B38;"><?= e_siswa($jenjang_siswa_login !== '' ? $jenjang_siswa_login : 'Belum Terdaftar') ?></strong>
+                        </small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <?php if ($jenjang_siswa_login !== ''): ?>
+                            <span class="panel-badge" style="background:#98EDE1;border-color:#76d8ca;">
+                                <i class="bi bi-mortarboard me-1"></i>Jenjang <?= e_siswa($jenjang_siswa_login) ?>
+                            </span>
+                        <?php endif; ?>
+                        <span class="panel-badge"><?= count($paket_tersedia_list) ?> Paket</span>
+                    </div>
                 </div>
 
                 <?php if (!empty($paket_tersedia_list)): ?>
@@ -1817,9 +1954,28 @@ $notif_all_page_items = ($page === 'notifikasi')
                                             <?= e_siswa($pk['deskripsi'] ?: 'Program bimbingan belajar intensif.') ?>
                                         </p>
 
-                                        <div class="small p-2 rounded-3 mb-3 mt-auto" style="background:#E8FDFF;border:1px solid #cceee8;color:#000000;">
+                                        <div class="small p-2 rounded-3 mb-2" style="background:#E8FDFF;border:1px solid #cceee8;color:#000000;">
                                             <strong>Fasilitas &amp; Materi:</strong><br>
                                             <?= e_siswa($fasilP !== '' ? mb_strimwidth($fasilP, 0, 100, '...') : 'Modul pembelajaran, latihan soal & pendampingan tutor.') ?>
+                                        </div>
+
+                                        <?php
+                                        $jadAktifPreview = array_values(array_filter($jadItems, function ($ji) {
+                                            return !empty($ji['hari']);
+                                        }));
+                                        ?>
+                                        <div class="small p-2 rounded-3 mb-3 mt-auto" style="background:#f8fcfb;border:1px solid #e2efec;color:#000000;">
+                                            <i class="bi bi-calendar3 me-1 text-success"></i>
+                                            <?php if (!empty($jadAktifPreview)): ?>
+                                                <strong>Jadwal Tersedia (<?= count($jadAktifPreview) ?> kelas):</strong><br>
+                                                <?php $firstJad = $jadAktifPreview[0]; ?>
+                                                <?= e_siswa($firstJad['nama_kelas'] . ': ' . $firstJad['hari'] . ' ' . substr((string)$firstJad['jam_mulai'], 0, 5) . '-' . substr((string)$firstJad['jam_selesai'], 0, 5) . ' WITA') ?>
+                                                <?php if (count($jadAktifPreview) > 1): ?>
+                                                    <span class="text-muted">(+<?= count($jadAktifPreview) - 1 ?> lainnya)</span>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <span class="text-warning-emphasis">Jadwal kelas belum ditetapkan</span>
+                                            <?php endif; ?>
                                         </div>
 
                                         <div class="d-flex gap-2">
@@ -1837,11 +1993,19 @@ $notif_all_page_items = ($page === 'notifikasi')
                                                     Tidak Aktif
                                                 </button>
                                             <?php elseif ($alreadyTaken): ?>
-                                                <button type="button" class="btn btn-sm flex-fill fw-semibold" disabled
-                                                        style="background:#e9f7f2;color:#1b6d5a;border:1px solid #b9e4d9;border-radius:9px;">
-                                                    <i class="bi bi-check-circle me-1"></i>
-                                                    Sudah Diikuti (<?= e_siswa($takenStatus) ?>)
-                                                </button>
+                                                <?php if ($takenStatus === 'Diterima'): ?>
+                                                    <button type="button" class="btn btn-sm flex-fill fw-semibold" disabled
+                                                            style="background:#e9f7f2;color:#1b6d5a;border:1px solid #b9e4d9;border-radius:9px;">
+                                                        <i class="bi bi-check-circle me-1"></i>
+                                                        Sudah Diikuti (Diterima)
+                                                    </button>
+                                                <?php else: ?>
+                                                    <button type="button" class="btn btn-sm flex-fill fw-semibold" disabled
+                                                            style="background:#fff8e6;color:#8a6100;border:1px solid #f2d795;border-radius:9px;">
+                                                        <i class="bi bi-hourglass-split me-1"></i>
+                                                        Menunggu Verifikasi
+                                                    </button>
+                                                <?php endif; ?>
                                             <?php else: ?>
                                                 <button type="button"
                                                         class="btn btn-sm flex-fill fw-semibold btn-pilih-paket"
@@ -1967,7 +2131,11 @@ $notif_all_page_items = ($page === 'notifikasi')
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted mb-0">Belum ada data paket belajar tersedia.</p>
+                    <div class="empty-state py-4">
+                        <div class="empty-state-icon"><i class="bi bi-journal-x"></i></div>
+                        <h3>Paket Belajar Belum Tersedia</h3>
+                        <p>Belum tersedia paket belajar untuk jenjang pendidikan Anda.</p>
+                    </div>
                 <?php endif; ?>
             </div>
 
@@ -1987,6 +2155,7 @@ $notif_all_page_items = ($page === 'notifikasi')
                                     <th>Nama Paket</th>
                                     <th>Durasi</th>
                                     <th>Harga</th>
+                                    <th>Kelas &amp; Jadwal Resmi</th>
                                     <th>Tanggal Daftar</th>
                                     <th>Status</th>
                                 </tr>
@@ -2005,6 +2174,26 @@ $notif_all_page_items = ($page === 'notifikasi')
                                         </td>
                                         <td><?= e_siswa($rw['durasi'] ?: '1 Bulan') ?></td>
                                         <td><?= format_rupiah($rw['harga']) ?></td>
+                                        <td>
+                                            <?php if ($stRw === 'Diterima' && !empty($rw['is_penempatan_sah']) && !empty($rw['nama_kelas'])): ?>
+                                                <strong><?= e_siswa($rw['nama_kelas']) ?></strong>
+                                                <?php if (!empty($rw['jadwal_hari'])): ?>
+                                                    <small class="d-block text-muted">
+                                                        <?= e_siswa($rw['jadwal_hari'] . ' ' . substr((string)$rw['jam_mulai'], 0, 5) . '-' . substr((string)$rw['jam_selesai'], 0, 5)) ?> WITA
+                                                        <?= !empty($rw['nama_tutor']) ? ' &bull; ' . e_siswa($rw['nama_tutor']) : '' ?>
+                                                        <?= !empty($rw['nama_ruangan']) ? ' &bull; ' . e_siswa($rw['nama_ruangan']) : '' ?>
+                                                    </small>
+                                                <?php else: ?>
+                                                    <small class="d-block text-muted">Belum dijadwalkan</small>
+                                                <?php endif; ?>
+                                            <?php elseif ($stRw === 'Diterima'): ?>
+                                                <span class="text-muted small">Menunggu penempatan kelas</span>
+                                            <?php elseif ($stRw === 'Menunggu'): ?>
+                                                <span class="text-muted small">Belum ditempatkan (menunggu verifikasi)</span>
+                                            <?php else: ?>
+                                                <span class="text-muted small">Tidak ditempatkan</span>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= format_tanggal($rw['tanggal_pendaftaran']) ?></td>
                                         <td><span class="badge <?= $clsRw ?>"><?= e_siswa($stRw) ?></span></td>
                                     </tr>
@@ -2019,38 +2208,10 @@ $notif_all_page_items = ($page === 'notifikasi')
 
             <!-- MODAL PILIH PAKET BELAJAR (KONFIRMASI) -->
             <?php
-            // Siapkan map jadwal (dari tabel jadwal aktif) per paket untuk pilihan di modal
-            $jadwalSelectMap = [];
-            $stmtJadAll = $pdo->query("
-                SELECT
-                    j.id_jadwal, k.id_paket, k.nama_kelas, j.hari, j.jam_mulai, j.jam_selesai,
-                    t.nama_tutor, r.nama_ruangan, r.kapasitas, k.max_siswa,
-                    (SELECT COUNT(*) FROM anggota_kelas ak WHERE ak.id_kelas = k.id_kelas) AS terisi
-                FROM jadwal j
-                INNER JOIN kelas k ON k.id_kelas = j.id_kelas AND k.status_kelas = 'Aktif'
-                LEFT JOIN tutor t ON t.id_tutor = j.id_tutor
-                LEFT JOIN ruangan r ON r.id_ruangan = j.id_ruangan
-                WHERE j.status_jadwal = 'Aktif'
-                ORDER BY FIELD(j.hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'), j.jam_mulai ASC
-            ");
-            foreach ($stmtJadAll->fetchAll(PDO::FETCH_ASSOC) as $jr) {
-                $pidJ = (int)$jr['id_paket'];
-                $kapJ = (int)($jr['kapasitas'] ?? 0);
-                $maxJ = (int)($jr['max_siswa'] ?? 0);
-                if ($maxJ > 0 && ($kapJ <= 0 || $maxJ < $kapJ)) {
-                    $kapJ = $maxJ;
-                }
-                $sisaK = $kapJ > 0 ? max(0, $kapJ - (int)$jr['terisi']) : 99;
-                $jadwalSelectMap[$pidJ][] = [
-                    'id_jadwal'    => (int)$jr['id_jadwal'],
-                    'nama_kelas'   => $jr['nama_kelas'],
-                    'hari'         => $jr['hari'],
-                    'jam'          => substr((string)$jr['jam_mulai'], 0, 5) . ' - ' . substr((string)$jr['jam_selesai'], 0, 5) . ' WITA',
-                    'nama_tutor'   => $jr['nama_tutor'] ?? '-',
-                    'nama_ruangan' => $jr['nama_ruangan'] ?? '-',
-                    'sisa_kuota'   => $sisaK,
-                ];
-            }
+            // Siapkan map jadwal (dari tabel jadwal aktif) per paket khusus jenjang siswa
+            $jadwalSelectMap = ($id_siswa > 0 && $jenjang_siswa_login !== '')
+                ? get_jadwal_select_map_for_jenjang($pdo, $jenjang_siswa_login)
+                : [];
             ?>
             <div class="modal fade" id="modalPilihPaketSiswa" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
@@ -2109,9 +2270,36 @@ $notif_all_page_items = ($page === 'notifikasi')
 
         <?php elseif ($page === 'jadwal'): ?>
 
-            <div class="content-heading">
-                <h1>Informasi Jadwal</h1>
-                <p>Jadwal belajar Anda berdasarkan hari, kelas, mata pelajaran, tutor, dan ruangan.</p>
+            <?php
+            $monthsIdSiswa = jadwal_indonesian_months();
+            $sCalYear = isset($_GET['tahun']) ? max(2020, min(2100, (int)$_GET['tahun'])) : (int)date('Y');
+            $sCalMonth = isset($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : (int)date('n');
+            $sPrevDt = new DateTime("{$sCalYear}-{$sCalMonth}-01");
+            $sPrevDt->modify('-1 month');
+            $sNextDt = new DateTime("{$sCalYear}-{$sCalMonth}-01");
+            $sNextDt->modify('+1 month');
+            $sPrevUrl = $project_url . '/portal_siswa/dashboard_siswa.php?menu=jadwal&bulan=' . (int)$sPrevDt->format('n') . '&tahun=' . (int)$sPrevDt->format('Y');
+            $sNextUrl = $project_url . '/portal_siswa/dashboard_siswa.php?menu=jadwal&bulan=' . (int)$sNextDt->format('n') . '&tahun=' . (int)$sNextDt->format('Y');
+            ?>
+
+            <div class="content-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <h1>Jadwal Pembelajaran Saya</h1>
+                    <p>Menampilkan jadwal khusus kelas yang sedang Anda ikuti.</p>
+                </div>
+                <form method="GET" action="dashboard_siswa.php" class="d-flex align-items-center gap-2">
+                    <input type="hidden" name="menu" value="jadwal">
+                    <select name="bulan" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                        <?php foreach ($monthsIdSiswa as $mNum => $mLbl): ?>
+                            <option value="<?= (int)$mNum ?>" <?= $sCalMonth === (int)$mNum ? 'selected' : '' ?>><?= e_siswa($mLbl) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <select name="tahun" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                        <?php for ($y = (int)date('Y') - 1; $y <= (int)date('Y') + 2; $y++): ?>
+                            <option value="<?= $y ?>" <?= $sCalYear === $y ? 'selected' : '' ?>><?= $y ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </form>
             </div>
 
             <?php if ($error_jadwal !== ''): ?>
@@ -2140,12 +2328,27 @@ $notif_all_page_items = ($page === 'notifikasi')
 
             <?php else: ?>
 
+                <?= jadwal_render_monthly_calendar($sCalYear, $sCalMonth, $daftar_jadwal_siswa, [
+                    'title'        => 'Kalender Jadwal Saya — ' . ($monthsIdSiswa[$sCalMonth] ?? '') . ' ' . $sCalYear,
+                    'subtitle'     => 'Hanya menampilkan jadwal kelas yang Anda ikuti (Senin–Sabtu).',
+                    'prev_url'     => $sPrevUrl,
+                    'next_url'     => $sNextUrl,
+                    'can_manage'   => false,
+                    'modal_prefix' => 'siswaCalModal',
+                ]); ?>
+
                 <?php
-                // Kelompokkan jadwal berdasarkan hari
+                // Ringkasan mingguan tanpa duplikasi tanggal berulang untuk kelas yang sama
                 $hariUrutan = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
                 $jadwalPerHari = [];
+                $seenSummaryKey = [];
                 foreach ($daftar_jadwal_siswa as $jdRow) {
                     $hrKey = $jdRow['hari'] ?: 'Lainnya';
+                    $sumKey = $jdRow['id_kelas'] . '|' . $hrKey . '|' . $jdRow['jam_mulai'] . '|' . $jdRow['jam_selesai'];
+                    if (isset($seenSummaryKey[$sumKey])) {
+                        continue;
+                    }
+                    $seenSummaryKey[$sumKey] = true;
                     $jadwalPerHari[$hrKey][] = $jdRow;
                 }
 
@@ -2238,8 +2441,8 @@ $notif_all_page_items = ($page === 'notifikasi')
             <?php if ($page === 'tagihan'): ?>
 
                 <div class="content-heading">
-                    <h1>Tagihan &amp; Pembayaran</h1>
-                    <p>Pantau tagihan Anda, pilih metode pembayaran, dan kirim bukti pembayaran untuk diverifikasi Admin.</p>
+                    <h1></h1>
+                    <p></p>
                 </div>
 
                 <!-- Ringkasan Pembayaran (Tanpa Kartu Total Tagihan) -->
@@ -2476,8 +2679,8 @@ $notif_all_page_items = ($page === 'notifikasi')
             <?php else: ?>
 
                 <div class="content-heading">
-                    <h1>Riwayat Pembayaran</h1>
-                    <p>Lihat transaksi pembayaran, status verifikasi, dan cetak kwitansi Anda.</p>
+                    <h1></h1>
+                    <p></p>
                 </div>
 
                 <div class="panel-card">

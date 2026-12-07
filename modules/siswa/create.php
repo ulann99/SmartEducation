@@ -72,6 +72,24 @@ $tanggal_lahir = trim($_POST['tanggal_lahir'] ?? '');
 $no_hp         = trim($_POST['no_hp'] ?? '');
 $no_rumah      = trim($_POST['no_rumah'] ?? '');
 
+// Jam sekolah reguler & jeda perjalanan
+$defaultMasukMap  = ['TK' => '08:00:00', 'SD' => '07:00:00', 'SMP' => '07:00:00', 'SMA' => '07:00:00'];
+$defaultPulangMap = ['TK' => '10:30:00', 'SD' => '12:30:00', 'SMP' => '13:30:00', 'SMA' => '15:00:00'];
+$normTimeSiswa = function (string $val, string $fallback): string {
+    $val = trim($val);
+    return preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $val) ? (substr($val, 0, 5) . ':00') : $fallback;
+};
+$jenjangKey = strtoupper($jenjang_siswa);
+$jam_sekolah_mulai  = $normTimeSiswa((string)($_POST['jam_sekolah_mulai'] ?? ''), $defaultMasukMap[$jenjangKey] ?? '07:00:00');
+$jam_pulang_sekolah = $normTimeSiswa((string)($_POST['jam_pulang_sekolah'] ?? ''), $defaultPulangMap[$jenjangKey] ?? '12:30:00');
+$jam_pulang_jumat   = $normTimeSiswa((string)($_POST['jam_pulang_jumat'] ?? ''), $jenjangKey === 'TK' ? '10:30:00' : '11:30:00');
+$sekolah_sabtu      = (isset($_POST['sekolah_sabtu']) && (string)$_POST['sekolah_sabtu'] === '1') ? 1 : 0;
+$jam_pulang_sabtu   = $sekolah_sabtu ? $normTimeSiswa((string)($_POST['jam_pulang_sabtu'] ?? ''), '11:30:00') : null;
+$jeda_perjalanan_menit = max(0, min(180, (int)($_POST['jeda_perjalanan_menit'] ?? 30)));
+if ($jam_sekolah_mulai >= $jam_pulang_sekolah) {
+    create_siswa_redirect('danger', 'Jam pulang sekolah reguler harus lebih besar dari jam masuk sekolah.');
+}
+
 // ========================================
 // AMBIL DATA ORANG TUA
 // ========================================
@@ -339,7 +357,13 @@ try {
             tempat_lahir,
             tanggal_lahir,
             no_hp,
-            no_rumah
+            no_rumah,
+            jam_sekolah_mulai,
+            jam_pulang_sekolah,
+            jam_pulang_jumat,
+            sekolah_sabtu,
+            jam_pulang_sabtu,
+            jeda_perjalanan_menit
         ) VALUES (
             :kode_siswa,
             :nama_lengkap,
@@ -352,23 +376,35 @@ try {
             :tempat_lahir,
             :tanggal_lahir,
             :no_hp,
-            :no_rumah
+            :no_rumah,
+            :jam_sekolah_mulai,
+            :jam_pulang_sekolah,
+            :jam_pulang_jumat,
+            :sekolah_sabtu,
+            :jam_pulang_sabtu,
+            :jeda_perjalanan_menit
         )
     ");
 
     $stmt_siswa->execute([
-        ':kode_siswa'       => $kode_siswa,
-        ':nama_lengkap'     => $nama_lengkap,
-        ':alamat_rumah'     => $alamat_rumah,
-        ':jenjang'          => $jenjang_siswa,
-        ':kategori_sekolah' => $kategori_sek,
-        ':sekolah_asal'     => $sekolah_asal,
-        ':kelas'            => $kelas,
-        ':agama'            => $agama,
-        ':tempat_lahir'     => $tempat_lahir,
-        ':tanggal_lahir'    => $tanggal_lahir,
-        ':no_hp'            => $no_hp,
-        ':no_rumah'         => $no_rumah !== '' ? $no_rumah : null
+        ':kode_siswa'            => $kode_siswa,
+        ':nama_lengkap'          => $nama_lengkap,
+        ':alamat_rumah'          => $alamat_rumah,
+        ':jenjang'               => $jenjang_siswa,
+        ':kategori_sekolah'      => $kategori_sek,
+        ':sekolah_asal'          => $sekolah_asal,
+        ':kelas'                 => $kelas,
+        ':agama'                 => $agama,
+        ':tempat_lahir'          => $tempat_lahir,
+        ':tanggal_lahir'         => $tanggal_lahir,
+        ':no_hp'                 => $no_hp,
+        ':no_rumah'              => $no_rumah !== '' ? $no_rumah : null,
+        ':jam_sekolah_mulai'     => $jam_sekolah_mulai,
+        ':jam_pulang_sekolah'    => $jam_pulang_sekolah,
+        ':jam_pulang_jumat'      => $jam_pulang_jumat,
+        ':sekolah_sabtu'         => $sekolah_sabtu,
+        ':jam_pulang_sabtu'      => $jam_pulang_sabtu,
+        ':jeda_perjalanan_menit' => $jeda_perjalanan_menit,
     ]);
 
     $id_siswa = (int)$pdo->lastInsertId();
@@ -451,8 +487,8 @@ try {
         ':nomor_registrasi' => $nomor_registrasi,
         ':id_siswa' => $id_siswa,
         ':id_paket' => $id_paket,
-        ':id_kelas' => $id_kelas_pilih,
-        ':id_jadwal' => ($id_jadwal_pilih && $id_jadwal_pilih > 0) ? $id_jadwal_pilih : null,
+        ':id_kelas' => null,
+        ':id_jadwal' => null,
         ':periode' => $periode_daftar,
         ':tanggal_pendaftaran' => $tanggal_pendaftaran,
         ':jenis_program' => $jenis_program,

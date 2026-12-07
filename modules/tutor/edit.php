@@ -38,6 +38,29 @@ $telepon = trim($_POST['no_telepon'] ?? '');
 $email = trim($_POST['email'] ?? '');
 $status = $_POST['status_tutor'] ?? '';
 
+$allowed_hari_op = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+$hari_raw = $_POST['hari_tersedia'] ?? $allowed_hari_op;
+if (!is_array($hari_raw)) {
+    $hari_raw = array_map('trim', explode(',', (string)$hari_raw));
+}
+$hari_clean = array_values(array_intersect($allowed_hari_op, array_map('trim', $hari_raw)));
+if (empty($hari_clean)) {
+    set_flash('danger', 'Pilih minimal satu hari tersedia mengajar (Senin–Sabtu).');
+    header('Location: ' . base_url('modules/tutor/index.php'));
+    exit;
+}
+$hari_tersedia = implode(',', $hari_clean);
+
+$jam_mulai_in = trim($_POST['jam_tersedia_mulai'] ?? '10:00');
+$jam_selesai_in = trim($_POST['jam_tersedia_selesai'] ?? '17:00');
+$jam_tersedia_mulai = preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $jam_mulai_in) ? substr($jam_mulai_in, 0, 5) . ':00' : '10:00:00';
+$jam_tersedia_selesai = preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $jam_selesai_in) ? substr($jam_selesai_in, 0, 5) . ':00' : '17:00:00';
+if ($jam_tersedia_mulai >= $jam_tersedia_selesai) {
+    set_flash('danger', 'Jam tersedia selesai tutor harus lebih besar dari jam mulai.');
+    header('Location: ' . base_url('modules/tutor/index.php'));
+    exit;
+}
+
 if (
     !$id ||
     $nip === '' ||
@@ -108,6 +131,9 @@ try {
             no_telepon = :telepon,
             email = :email,
             keahlian = :keahlian,
+            hari_tersedia = :hari_tersedia,
+            jam_tersedia_mulai = :jam_mulai,
+            jam_tersedia_selesai = :jam_selesai,
             status_tutor = :status
         WHERE id_tutor = :id
     ");
@@ -118,6 +144,9 @@ try {
         ':telepon' => $telepon !== '' ? $telepon : null,
         ':email' => $email !== '' ? $email : null,
         ':keahlian' => $keahlian,
+        ':hari_tersedia' => $hari_tersedia,
+        ':jam_mulai' => $jam_tersedia_mulai,
+        ':jam_selesai' => $jam_tersedia_selesai,
         ':status' => $status,
         ':id' => $id
     ]);

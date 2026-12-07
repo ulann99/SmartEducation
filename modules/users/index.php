@@ -108,8 +108,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER HALAMAN -->
     <div class="users-heading">
         <div>
-            <h3>Manajemen Pengguna</h3>
-            <p>Kelola seluruh akun pengguna sistem Smart Education Parepare.</p>
+            <h3></h3>
+            <p></p>
         </div>
 
         <a href="<?= base_url('modules/users/tambah.php'); ?>"

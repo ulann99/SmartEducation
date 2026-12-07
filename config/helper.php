@@ -605,8 +605,14 @@ function get_paket_with_schedules(PDO $pdo, $id_paket) {
             ) AS jumlah_siswa
         FROM kelas k
         INNER JOIN jadwal j
-            ON j.id_kelas = k.id_kelas
-           AND j.status_jadwal = 'Aktif'
+            ON j.id_jadwal = (
+                SELECT ja.id_jadwal
+                FROM jadwal ja
+                WHERE ja.id_kelas = k.id_kelas
+                  AND ja.status_jadwal = 'Aktif'
+                ORDER BY (ja.tanggal IS NULL) ASC, ja.tanggal ASC, ja.id_jadwal ASC
+                LIMIT 1
+            )
         INNER JOIN tutor t
             ON t.id_tutor = j.id_tutor
            AND t.status_tutor = 'Aktif'
@@ -682,9 +688,9 @@ function get_paket_with_schedules(PDO $pdo, $id_paket) {
 function audit_jadwal_conflicts(PDO $pdo) {
     $conflicts = [];
 
-    // 1. Konflik Tutor
+    // 1. Konflik Tutor (sadar tanggal: jika kedua sesi memiliki tanggal, bandingkan tanggal; jika salah satu null, bandingkan hari)
     $qTutor = $pdo->query("
-        SELECT j1.hari, j1.jam_mulai, j1.jam_selesai, t.nama_tutor,
+        SELECT j1.hari, j1.tanggal, j1.jam_mulai, j1.jam_selesai, t.nama_tutor,
                k1.nama_kelas AS kelas_a, k2.nama_kelas AS kelas_b
         FROM jadwal j1
         INNER JOIN jadwal j2
@@ -692,7 +698,10 @@ function audit_jadwal_conflicts(PDO $pdo) {
            AND j1.status_jadwal = 'Aktif'
            AND j2.status_jadwal = 'Aktif'
            AND j1.id_tutor = j2.id_tutor
-           AND j1.hari = j2.hari
+           AND (
+               (j1.tanggal IS NOT NULL AND j2.tanggal IS NOT NULL AND j1.tanggal = j2.tanggal)
+               OR ((j1.tanggal IS NULL OR j2.tanggal IS NULL) AND j1.hari = j2.hari)
+           )
            AND j1.jam_mulai < j2.jam_selesai
            AND j1.jam_selesai > j2.jam_mulai
         INNER JOIN tutor t ON t.id_tutor = j1.id_tutor
@@ -700,15 +709,16 @@ function audit_jadwal_conflicts(PDO $pdo) {
         INNER JOIN kelas k2 ON k2.id_kelas = j2.id_kelas
     ");
     foreach ($qTutor->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $tglInfo = !empty($r['tanggal']) ? " ({$r['tanggal']})" : '';
         $conflicts[] = [
             'jenis'  => 'Tutor',
-            'detail' => "Tutor {$r['nama_tutor']} mengajar {$r['kelas_a']} dan {$r['kelas_b']} bersamaan pada {$r['hari']} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
+            'detail' => "Tutor {$r['nama_tutor']} mengajar {$r['kelas_a']} dan {$r['kelas_b']} bersamaan pada {$r['hari']}{$tglInfo} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
         ];
     }
 
-    // 2. Konflik Ruangan
+    // 2. Konflik Ruangan (sadar tanggal)
     $qRuang = $pdo->query("
-        SELECT j1.hari, j1.jam_mulai, j1.jam_selesai, r.nama_ruangan,
+        SELECT j1.hari, j1.tanggal, j1.jam_mulai, j1.jam_selesai, r.nama_ruangan,
                k1.nama_kelas AS kelas_a, k2.nama_kelas AS kelas_b
         FROM jadwal j1
         INNER JOIN jadwal j2
@@ -716,7 +726,10 @@ function audit_jadwal_conflicts(PDO $pdo) {
            AND j1.status_jadwal = 'Aktif'
            AND j2.status_jadwal = 'Aktif'
            AND j1.id_ruangan = j2.id_ruangan
-           AND j1.hari = j2.hari
+           AND (
+               (j1.tanggal IS NOT NULL AND j2.tanggal IS NOT NULL AND j1.tanggal = j2.tanggal)
+               OR ((j1.tanggal IS NULL OR j2.tanggal IS NULL) AND j1.hari = j2.hari)
+           )
            AND j1.jam_mulai < j2.jam_selesai
            AND j1.jam_selesai > j2.jam_mulai
         INNER JOIN ruangan r ON r.id_ruangan = j1.id_ruangan
@@ -724,50 +737,61 @@ function audit_jadwal_conflicts(PDO $pdo) {
         INNER JOIN kelas k2 ON k2.id_kelas = j2.id_kelas
     ");
     foreach ($qRuang->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $tglInfo = !empty($r['tanggal']) ? " ({$r['tanggal']})" : '';
         $conflicts[] = [
             'jenis'  => 'Ruangan',
-            'detail' => "Ruangan {$r['nama_ruangan']} dipakai bersamaan oleh {$r['kelas_a']} dan {$r['kelas_b']} pada {$r['hari']} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
+            'detail' => "Ruangan {$r['nama_ruangan']} dipakai bersamaan oleh {$r['kelas_a']} dan {$r['kelas_b']} pada {$r['hari']}{$tglInfo} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
         ];
     }
 
-    // 3. Konflik Siswa
+    // 3. Konflik Siswa (sadar tanggal)
     $qSiswa = $pdo->query("
-        SELECT s.nama_lengkap, j1.hari, j1.jam_mulai, j1.jam_selesai,
+        SELECT s.nama_lengkap, j1.hari, j1.tanggal, j1.jam_mulai, j1.jam_selesai,
                k1.nama_kelas AS kelas_a, k2.nama_kelas AS kelas_b
         FROM anggota_kelas ak1
         INNER JOIN anggota_kelas ak2
             ON ak1.id_siswa = ak2.id_siswa
            AND ak1.id_kelas < ak2.id_kelas
-        INNER JOIN siswa s ON s.id_siswa = ak1.id_siswa
+        INNER JOIN siswa s ON s.id_siswa = ak1.id_siswa AND s.status_siswa = 'Aktif'
         INNER JOIN jadwal j1 ON j1.id_kelas = ak1.id_kelas AND j1.status_jadwal = 'Aktif'
         INNER JOIN jadwal j2 ON j2.id_kelas = ak2.id_kelas AND j2.status_jadwal = 'Aktif'
         INNER JOIN kelas k1 ON k1.id_kelas = j1.id_kelas
         INNER JOIN kelas k2 ON k2.id_kelas = j2.id_kelas
-        WHERE j1.hari = j2.hari
+        WHERE (
+                (j1.tanggal IS NOT NULL AND j2.tanggal IS NOT NULL AND j1.tanggal = j2.tanggal)
+                OR ((j1.tanggal IS NULL OR j2.tanggal IS NULL) AND j1.hari = j2.hari)
+              )
           AND j1.jam_mulai < j2.jam_selesai
           AND j1.jam_selesai > j2.jam_mulai
     ");
     foreach ($qSiswa->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $tglInfo = !empty($r['tanggal']) ? " ({$r['tanggal']})" : '';
         $conflicts[] = [
             'jenis'  => 'Siswa',
-            'detail' => "Siswa {$r['nama_lengkap']} terjadwal bentrok di {$r['kelas_a']} dan {$r['kelas_b']} pada {$r['hari']} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
+            'detail' => "Siswa {$r['nama_lengkap']} terjadwal bentrok di {$r['kelas_a']} dan {$r['kelas_b']} pada {$r['hari']}{$tglInfo} (" . substr($r['jam_mulai'], 0, 5) . " - " . substr($r['jam_selesai'], 0, 5) . ")."
         ];
     }
 
-    // 4. Konflik Kapasitas & Kesesuaian Paket Kelas
+    // 4. Konflik Kapasitas, Status Kelas & Kesesuaian Paket Kelas
     $qKap = $pdo->query("
-        SELECT k.nama_kelas, k.max_siswa, k.id_paket, r.nama_ruangan, r.kapasitas,
-               COUNT(ak.id_siswa) AS jumlah_siswa
+        SELECT k.id_kelas, k.nama_kelas, k.max_siswa, k.id_paket, k.status_kelas,
+               r.nama_ruangan, MIN(r.kapasitas) AS kapasitas,
+               (SELECT COUNT(*) FROM anggota_kelas ak INNER JOIN siswa s ON s.id_siswa = ak.id_siswa WHERE ak.id_kelas = k.id_kelas AND s.status_siswa = 'Aktif') AS jumlah_siswa
         FROM jadwal j
         INNER JOIN kelas k ON k.id_kelas = j.id_kelas
         INNER JOIN ruangan r ON r.id_ruangan = j.id_ruangan
-        LEFT JOIN anggota_kelas ak ON ak.id_kelas = k.id_kelas
         WHERE j.status_jadwal = 'Aktif'
-        GROUP BY j.id_jadwal, k.id_kelas, k.nama_kelas, k.max_siswa, k.id_paket, r.nama_ruangan, r.kapasitas
+        GROUP BY k.id_kelas, k.nama_kelas, k.max_siswa, k.id_paket, k.status_kelas, r.nama_ruangan
     ");
     foreach ($qKap->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $jml = (int)$r['jumlah_siswa'];
         $kap = (int)$r['kapasitas'];
+        if (($r['status_kelas'] ?? '') !== 'Aktif') {
+            $conflicts[] = [
+                'jenis'  => 'Status Kelas',
+                'detail' => "Kelas {$r['nama_kelas']} berstatus {$r['status_kelas']} tetapi masih memiliki jadwal aktif."
+            ];
+        }
         if ($jml > $kap) {
             $conflicts[] = [
                 'jenis'  => 'Kapasitas',
@@ -1209,7 +1233,7 @@ function sync_user_notifications(PDO $pdo, $user_id, $role = null, $id_siswa = n
                 ]);
             }
 
-            // 4. Jadwal belajar aktif siswa
+            // 4. Jadwal belajar aktif siswa (hanya kelas dari pendaftaran berstatus Diterima)
             $stmtJad = $pdo->prepare("
                 SELECT j.id_jadwal, j.hari, j.jam_mulai, j.jam_selesai, k.nama_kelas, t.nama_tutor, r.nama_ruangan
                 FROM anggota_kelas ak
@@ -1218,6 +1242,16 @@ function sync_user_notifications(PDO $pdo, $user_id, $role = null, $id_siswa = n
                 LEFT JOIN tutor t ON t.id_tutor = j.id_tutor
                 LEFT JOIN ruangan r ON r.id_ruangan = j.id_ruangan
                 WHERE ak.id_siswa = :sid
+                  AND (
+                      k.id_paket IS NULL
+                      OR EXISTS (
+                          SELECT 1
+                          FROM pendaftaran pd_ok
+                          WHERE pd_ok.id_siswa = ak.id_siswa
+                            AND pd_ok.id_paket = k.id_paket
+                            AND pd_ok.status_pendaftaran = 'Diterima'
+                      )
+                  )
                 ORDER BY j.id_jadwal DESC
                 LIMIT 5
             ");
@@ -1634,6 +1668,16 @@ function build_jadwal_where(array $filters, array &$params) {
             SELECT 1 FROM anggota_kelas ak_own
             WHERE ak_own.id_kelas = j.id_kelas
               AND ak_own.id_siswa = :filter_own_siswa
+              AND (
+                  k.id_paket IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pendaftaran pd_own
+                      WHERE pd_own.id_siswa = ak_own.id_siswa
+                        AND pd_own.id_paket = k.id_paket
+                        AND pd_own.status_pendaftaran = 'Diterima'
+                  )
+              )
         )";
         $params[':filter_own_siswa'] = (int)$filters['id_siswa'];
     }
@@ -1644,6 +1688,16 @@ function build_jadwal_where(array $filters, array &$params) {
             INNER JOIN siswa s_nm ON s_nm.id_siswa = ak_nm.id_siswa
             WHERE ak_nm.id_kelas = j.id_kelas
               AND (s_nm.nama_lengkap LIKE :filter_nama_siswa OR s_nm.kode_siswa LIKE :filter_kode_siswa)
+              AND (
+                  k.id_paket IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM pendaftaran pd_nm
+                      WHERE pd_nm.id_siswa = ak_nm.id_siswa
+                        AND pd_nm.id_paket = k.id_paket
+                        AND pd_nm.status_pendaftaran = 'Diterima'
+                  )
+              )
         )";
         $kw = '%' . trim((string)$filters['nama_siswa']) . '%';
         $params[':filter_nama_siswa'] = $kw;
@@ -1676,6 +1730,15 @@ function build_jadwal_where(array $filters, array &$params) {
             $params[':filter_tanggal'] = $filters['tanggal'];
             $params[':filter_hari_tgl'] = $hari_tgl;
         }
+    }
+
+    if (!empty($filters['periode']) && preg_match('/^\d{4}-\d{2}$/', (string)$filters['periode'])) {
+        $pStart = $filters['periode'] . '-01';
+        $pEnd = date('Y-m-t', strtotime($pStart));
+        $where .= " AND ((j.tanggal BETWEEN :filter_periode_start AND :filter_periode_end) OR j.periode = :filter_periode_code)";
+        $params[':filter_periode_start'] = $pStart;
+        $params[':filter_periode_end'] = $pEnd;
+        $params[':filter_periode_code'] = $filters['periode'];
     }
 
     if (!empty($filters['id_ruangan']) && ctype_digit((string)$filters['id_ruangan'])) {
@@ -1721,6 +1784,7 @@ function get_jadwal_list(PDO $pdo, array $filters = [], $limit = null, $offset =
             j.id_ruangan,
             j.hari,
             j.tanggal,
+            j.periode,
             j.jam_mulai,
             j.jam_selesai,
             j.status_jadwal,
@@ -1759,6 +1823,8 @@ function get_jadwal_list(PDO $pdo, array $filters = [], $limit = null, $offset =
         {$where}
         ORDER BY
             FIELD(j.status_jadwal, 'Aktif', 'Selesai', 'Dibatalkan'),
+            (j.tanggal IS NULL) ASC,
+            j.tanggal ASC,
             FIELD(j.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'),
             j.jam_mulai ASC,
             j.id_jadwal DESC

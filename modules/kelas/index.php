@@ -79,7 +79,14 @@ $sql = "
     LEFT JOIN paket_belajar p ON k.id_paket = p.id_paket
     LEFT JOIN tutor t ON k.id_tutor = t.id_tutor
     LEFT JOIN ruangan r ON k.id_ruangan = r.id_ruangan
-    LEFT JOIN jadwal j ON j.id_kelas = k.id_kelas AND j.status_jadwal = 'Aktif'
+    LEFT JOIN jadwal j ON j.id_jadwal = (
+        SELECT ja.id_jadwal
+        FROM jadwal ja
+        WHERE ja.id_kelas = k.id_kelas
+          AND ja.status_jadwal = 'Aktif'
+        ORDER BY (ja.tanggal IS NULL) ASC, ja.tanggal ASC, ja.id_jadwal ASC
+        LIMIT 1
+    )
     $whereKelas
     ORDER BY k.id_kelas ASC
     LIMIT :lim OFFSET :off
@@ -482,9 +489,9 @@ require_once BASEPATH . '/includes/navbar.php';
                                     </small>
                                 <?php endif; ?>
                                 <?php
-                                $jHari = $k['jadwal_hari'] ?? $k['hari'];
-                                $jMulai = $k['jadwal_mulai'] ?? $k['jam_mulai'];
-                                $jSelesai = $k['jadwal_selesai'] ?? $k['jam_selesai'];
+                                $jHari = $k['jadwal_hari'] ?? null;
+                                $jMulai = $k['jadwal_mulai'] ?? null;
+                                $jSelesai = $k['jadwal_selesai'] ?? null;
                                 ?>
                                 <?php if (!empty($jHari) && !empty($jMulai)): ?>
                                     <span class="kelas-schedule"><i class="bi bi-calendar3 me-1"></i><?= htmlspecialchars($jHari, ENT_QUOTES, 'UTF-8') ?> · <?= substr((string)$jMulai, 0, 5) ?>–<?= substr((string)$jSelesai, 0, 5) ?> WITA</span>

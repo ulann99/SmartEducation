@@ -74,6 +74,9 @@ $sql = "
         t.no_telepon,
         t.email,
         t.keahlian,
+        t.hari_tersedia,
+        t.jam_tersedia_mulai,
+        t.jam_tersedia_selesai,
         t.status_tutor,
         t.created_at,
         COUNT(DISTINCT k.id_kelas) AS total_kelas
@@ -1248,6 +1251,15 @@ require_once $root . '/includes/navbar.php';
                         </td>
                         <td>
                             <span class="tutor-skill"><?= htmlspecialchars($t['keahlian'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></span>
+                            <?php
+                                $hariDisp = trim((string)($t['hari_tersedia'] ?? 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu'));
+                                $hariShort = implode(', ', array_map(fn($h) => substr(trim($h), 0, 3), array_filter(explode(',', $hariDisp))));
+                                $jamMulaiT = substr((string)($t['jam_tersedia_mulai'] ?? '10:00:00'), 0, 5);
+                                $jamSelesaiT = substr((string)($t['jam_tersedia_selesai'] ?? '17:00:00'), 0, 5);
+                            ?>
+                            <div class="text-muted mt-1" style="font-size:10px;line-height:1.3;">
+                                <i class="bi bi-clock me-1 text-success"></i><?= htmlspecialchars($hariShort ?: 'Sen–Sab', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($jamMulaiT . '–' . $jamSelesaiT, ENT_QUOTES, 'UTF-8'); ?>)
+                            </div>
                         </td>
                         <td class="tutor-contact-cell">
                             <div class="tutor-phone">
@@ -1416,6 +1428,45 @@ require_once $root . '/includes/navbar.php';
                             >
                         </div>
 
+                        <div class="col-12">
+                            <label class="form-label">Hari Tersedia Mengajar <span class="text-danger">*</span></label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <?php foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as $hOp): ?>
+                                    <label class="form-check form-check-inline m-0 px-2 py-1 border rounded bg-light small">
+                                        <input class="form-check-input me-1" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" checked>
+                                        <span><?= $hOp; ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <small class="text-muted">Digunakan oleh CSP penjadwalan otomatis &amp; validasi bentrok.</small>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Jam Tersedia Mulai</label>
+                            <input
+                                type="time"
+                                name="jam_tersedia_mulai"
+                                class="form-control"
+                                value="10:00"
+                                min="08:00"
+                                max="17:00"
+                                required
+                            >
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Jam Tersedia Selesai</label>
+                            <input
+                                type="time"
+                                name="jam_tersedia_selesai"
+                                class="form-control"
+                                value="17:00"
+                                min="10:00"
+                                max="18:00"
+                                required
+                            >
+                        </div>
+
                     </div>
                 </div>
 
@@ -1555,6 +1606,48 @@ require_once $root . '/includes/navbar.php';
                                 class="form-control"
                                 maxlength="100"
                                 value="<?= htmlspecialchars($t['email'] ?? ''); ?>"
+                            >
+                        </div>
+
+                        <?php
+                            $tHariArr = array_values(array_filter(array_map('trim', explode(',', (string)($t['hari_tersedia'] ?? 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu')))));
+                            if (empty($tHariArr)) {
+                                $tHariArr = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+                            }
+                            $tJamM = substr((string)($t['jam_tersedia_mulai'] ?? '10:00:00'), 0, 5);
+                            $tJamS = substr((string)($t['jam_tersedia_selesai'] ?? '17:00:00'), 0, 5);
+                        ?>
+                        <div class="col-12">
+                            <label class="form-label">Hari Tersedia Mengajar *</label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <?php foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as $hOp): ?>
+                                    <label class="form-check form-check-inline m-0 px-2 py-1 border rounded bg-light small">
+                                        <input class="form-check-input me-1" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" <?= in_array($hOp, $tHariArr, true) ? 'checked' : ''; ?>>
+                                        <span><?= $hOp; ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Jam Tersedia Mulai</label>
+                            <input
+                                type="time"
+                                name="jam_tersedia_mulai"
+                                class="form-control"
+                                value="<?= htmlspecialchars($tJamM ?: '10:00', ENT_QUOTES, 'UTF-8'); ?>"
+                                required
+                            >
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Jam Tersedia Selesai</label>
+                            <input
+                                type="time"
+                                name="jam_tersedia_selesai"
+                                class="form-control"
+                                value="<?= htmlspecialchars($tJamS ?: '17:00', ENT_QUOTES, 'UTF-8'); ?>"
+                                required
                             >
                         </div>
 

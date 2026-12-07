@@ -18,7 +18,11 @@ require_permission('paket', 'view');
 $user = current_user();
 
 $is_admin = has_permission('paket', 'manage');
+$can_manage_csp = has_permission('penjadwalan', 'manage');
 $is_siswa = rbac_normalize_role($user['role'] ?? '') === 'siswa_orang_tua';
+$jenjang_siswa_login = $is_siswa
+    ? get_student_jenjang_from_db($pdo, (int)($user['id_siswa'] ?? 0))
+    : '';
 
 $current_page = 'paket';
 $page_title = 'Paket Belajar';
@@ -28,8 +32,23 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Statistik seluruh paket langsung dari database
-$all_paket_stats = $pdo->query("SELECT jenjang, status FROM paket_belajar")->fetchAll(PDO::FETCH_ASSOC);
+// Statistik seluruh paket langsung dari database (untuk siswa dibatasi sesuai jenjang profilnya)
+if ($is_siswa) {
+    if ($jenjang_siswa_login !== '') {
+        $stmtStatsS = $pdo->prepare("
+            SELECT jenjang, status
+            FROM paket_belajar
+            WHERE LOWER(status) = 'aktif'
+              AND UPPER(TRIM(jenjang)) = :jenjang
+        ");
+        $stmtStatsS->execute([':jenjang' => $jenjang_siswa_login]);
+        $all_paket_stats = $stmtStatsS->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $all_paket_stats = [];
+    }
+} else {
+    $all_paket_stats = $pdo->query("SELECT jenjang, status FROM paket_belajar")->fetchAll(PDO::FETCH_ASSOC);
+}
 
 $req_page_paket = (int)($_GET['page'] ?? 1);
 $per_page_paket = 9;
@@ -37,30 +56,65 @@ $total_paket_rows = count($all_paket_stats);
 $pg_paket = paginate_params($total_paket_rows, $per_page_paket, $req_page_paket);
 
 // Mengambil data paket dan jumlah siswa dengan LIMIT/OFFSET
-$sql = "
-    SELECT
-        p.*,
-        COALESCE(ps.jumlah_siswa, 0) AS jumlah_siswa
-    FROM paket_belajar p
-    LEFT JOIN (
+if ($is_siswa) {
+    if ($jenjang_siswa_login !== '') {
+        $sql = "
+            SELECT
+                p.*,
+                0 AS jumlah_siswa
+            FROM paket_belajar p
+            WHERE LOWER(p.status) = 'aktif'
+              AND UPPER(TRIM(p.jenjang)) = :jenjang
+            ORDER BY p.nama_paket ASC, p.id_paket ASC
+            LIMIT :lim OFFSET :off
+        ";
+        $stmt = $pdo->prepare($sql);
+        $stmt->bindValue(':jenjang', $jenjang_siswa_login, PDO::PARAM_STR);
+        $stmt->bindValue(':lim', $pg_paket['per_page'], PDO::PARAM_INT);
+        $stmt->bindValue(':off', $pg_paket['offset'], PDO::PARAM_INT);
+        $stmt->execute();
+        $paket_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $paket_list = [];
+    }
+} else {
+    $sql = "
         SELECT
-            id_paket,
-            COUNT(DISTINCT id_siswa) AS jumlah_siswa
-        FROM pendaftaran
-        GROUP BY id_paket
-    ) ps ON p.id_paket = ps.id_paket
-    ORDER BY p.id_paket DESC
-    LIMIT :lim OFFSET :off
-";
+            p.*,
+            COALESCE(ps.jumlah_siswa, 0) AS jumlah_siswa
+        FROM paket_belajar p
+        LEFT JOIN (
+            SELECT
+                id_paket,
+                COUNT(DISTINCT id_siswa) AS jumlah_siswa
+            FROM pendaftaran
+            WHERE status_pendaftaran = 'Diterima'
+            GROUP BY id_paket
+        ) ps ON p.id_paket = ps.id_paket
+        ORDER BY p.id_paket DESC
+        LIMIT :lim OFFSET :off
+    ";
 
-$stmt = $pdo->prepare($sql);
-$stmt->bindValue(':lim', $pg_paket['per_page'], PDO::PARAM_INT);
-$stmt->bindValue(':off', $pg_paket['offset'], PDO::PARAM_INT);
-$stmt->execute();
-$paket_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare($sql);
+    $stmt->bindValue(':lim', $pg_paket['per_page'], PDO::PARAM_INT);
+    $stmt->bindValue(':off', $pg_paket['offset'], PDO::PARAM_INT);
+    $stmt->execute();
+    $paket_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
 
 // Ambil daftar jadwal aktif per paket untuk pemantauan keterhubungan paket-kelas-jadwal
 $jadwal_by_paket = get_jadwal_by_paket_map($pdo);
+
+$unscheduled_paket_classes = [];
+if ($can_manage_csp) {
+    foreach ($jadwal_by_paket as $pidMap => $kelasItems) {
+        foreach ($kelasItems as $ki) {
+            if (empty($ki['hari'])) {
+                $unscheduled_paket_classes[] = $ki;
+            }
+        }
+    }
+}
 
 $siswa_paket_overview = ['paket_diikuti' => [], 'riwayat_paket' => []];
 if ($is_siswa) {
@@ -483,7 +537,153 @@ require_once $root . '/includes/navbar.php';
     font-weight: 800;
 }
 
+/* MODAL KONFIRMASI HAPUS PAKET */
+.modal-hapus-paket .modal-dialog {
+    width: 100%;
+    max-width: 390px !important;
+    margin: 1rem auto;
+}
+
+.modal-hapus-paket .modal-content {
+    border: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 14px 38px rgba(20, 60, 55, .16);
+}
+
+.modal-hapus-paket .modal-header {
+    padding: 14px 19px;
+    background: #E8FDFF;
+    border-bottom: 0;
+}
+
+.modal-hapus-paket .modal-title {
+    color: #173b38;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.modal-hapus-paket .modal-body {
+    padding: 20px 22px 18px;
+}
+
+.modal-hapus-paket .icon-hapus {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #FDE8EA;
+    color: #DC3545;
+}
+
+.modal-hapus-paket .icon-hapus i {
+    font-size: 25px;
+}
+
+.modal-hapus-paket .judul-konfirmasi {
+    margin: 0 0 7px;
+    color: #173b38;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.modal-hapus-paket .deskripsi-hapus {
+    margin: 0 0 13px;
+    color: #718582;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.modal-hapus-paket .nama-paket-hapus {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 14px;
+    padding: 8px 16px;
+    border: 1px solid #cceee8;
+    border-radius: 10px;
+    background: #E8FDFF;
+    color: #173b38;
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.modal-hapus-paket .peringatan-hapus {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #FFF1F2;
+    color: #B42332;
+    text-align: left;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.modal-hapus-paket .peringatan-hapus i {
+    flex: 0 0 auto;
+    font-size: 17px;
+}
+
+.modal-hapus-paket .modal-footer {
+    display: flex;
+    justify-content: center;
+    gap: 9px;
+    padding: 12px 18px 16px;
+    border-top: 1px solid #edf2f1;
+}
+
+.modal-hapus-paket .btn-paket-secondary,
+.modal-hapus-paket .btn-konfirmasi-hapus {
+    min-height: 36px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.modal-hapus-paket .btn-paket-secondary {
+    border: 1px solid #d9e0df;
+    background: #f4f6f6;
+    color: #465452;
+}
+
+.modal-hapus-paket .btn-paket-secondary:hover {
+    background: #e8eeee;
+    color: #263432;
+}
+
+.modal-hapus-paket .btn-konfirmasi-hapus {
+    border: 1px solid #DC3545;
+    background: #DC3545;
+    color: #fff;
+    transition: .2s;
+}
+
+.modal-hapus-paket .btn-konfirmasi-hapus:hover {
+    border-color: #BB2D3B;
+    background: #BB2D3B;
+    color: #fff;
+}
+
 /* RESPONSIVE */
+@media (max-width: 576px) {
+    .modal-hapus-paket .modal-dialog {
+        max-width: calc(100% - 28px) !important;
+        margin: 14px auto;
+    }
+
+    .modal-hapus-paket .modal-body {
+        padding: 18px 16px 16px;
+    }
+}
+
 @media (max-width: 768px) {
     .paket-page {
         padding: 20px 15px;
@@ -534,25 +734,55 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER -->
     <div class="paket-heading">
         <div>
-            <h3>Paket Belajar</h3>
-            <p><?= $is_admin ? 'Kelola daftar paket belajar, harga, durasi, fasilitas, dan status ketersediaan.' : 'Lihat daftar paket belajar, detail fasilitas, paket yang sedang diikuti, serta riwayat paket Anda.'; ?></p>
+            <h3></h3>
+            <p><?= $is_admin ? '' : 'Lihat daftar paket belajar, detail fasilitas, paket yang sedang diikuti, serta riwayat paket Anda.'; ?></p>
         </div>
 
         <?php if ($is_admin): ?>
-            <button
-                type="button"
-                class="btn-paket-primary"
-                data-bs-toggle="modal"
-                data-bs-target="#modalTambahPaket"
-            >
-                <i class="bi bi-plus-lg"></i>
-                Tambah Paket Baru
-            </button>
+            <div class="d-flex flex-wrap gap-2">
+                <?php if ($can_manage_csp): ?>
+                    
+                <?php endif; ?>
+                <button
+                    type="button"
+                    class="btn-paket-primary"
+                    data-bs-toggle="modal"
+                    data-bs-target="#modalTambahPaket"
+                >
+                    <i class="bi bi-plus-lg"></i>
+                    Tambah Paket Baru
+                </button>
+            </div>
         <?php endif; ?>
     </div>
 
+    <?php if ($can_manage_csp && !empty($unscheduled_paket_classes)): ?>
+        <div class="alert alert-warning border-0 shadow-sm d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4" style="border-radius:12px;">
+            <div>
+                <div class="fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i> Terdapat <?= count($unscheduled_paket_classes); ?> kelas aktif yang belum memiliki jadwal aktif</div>
+                <div class="small">
+                    <?php
+                    $namesUnsched = array_map(function ($u) {
+                        $reason = !empty($u['latest_status_jadwal']) && $u['latest_status_jadwal'] === 'Dibatalkan'
+                            ? 'jadwal sebelumnya dibatalkan'
+                            : (empty($u['id_tutor']) ? 'belum ada tutor' : 'belum dijadwalkan');
+                        return $u['nama_kelas'] . ' (' . $reason . ')';
+                    }, array_slice($unscheduled_paket_classes, 0, 4));
+                    echo htmlspecialchars(implode(', ', $namesUnsched), ENT_QUOTES, 'UTF-8');
+                    if (count($unscheduled_paket_classes) > 4) {
+                        echo ' +' . (count($unscheduled_paket_classes) - 4) . ' lainnya';
+                    }
+                    ?>.
+                </div>
+            </div>
+            <a href="<?= base_url('modules/jadwal/index.php'); ?>" class="btn btn-sm btn-dark text-nowrap">
+                <i class="bi bi-play-circle me-1"></i> Jadwalkan via CSP
+            </a>
+        </div>
+    <?php endif; ?>
+
     <?php if ($is_siswa): ?>
-        <!-- PAKET YANG SEDANG DIIKUTI SISWA -->
+        <!-- PAKET YANG SEDANG DIIKUTI SISWA (HANYA STATUS DITERIMA) -->
         <div class="card border-0 shadow-sm mb-4" style="border-radius:15px;border:1px solid #d5eee9 !important;">
             <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center py-3">
                 <h5 class="mb-0 fw-bold" style="color:#000000;font-size:15px;">
@@ -560,7 +790,7 @@ require_once $root . '/includes/navbar.php';
                     Paket Belajar yang Sedang Diikuti
                 </h5>
                 <span class="badge rounded-pill" style="background:#E8FDFF;color:#000000;border:1px solid #98EDE1;">
-                    <?= count($siswa_paket_overview['paket_diikuti']); ?> Paket Aktif/Terdaftar
+                    <?= count($siswa_paket_overview['paket_diikuti']); ?> Paket Aktif (Diterima)
                 </span>
             </div>
             <div class="card-body">
@@ -574,9 +804,7 @@ require_once $root . '/includes/navbar.php';
                                             <span class="badge bg-white text-dark border me-1"><?= htmlspecialchars($pkIkut['nomor_registrasi']); ?></span>
                                             <span class="badge bg-white text-dark border"><?= htmlspecialchars($pkIkut['jenjang']); ?></span>
                                         </div>
-                                        <span class="badge <?= ($pkIkut['status_pendaftaran'] === 'Diterima') ? 'bg-success' : 'bg-warning text-dark'; ?>">
-                                            <?= htmlspecialchars($pkIkut['status_pendaftaran']); ?>
-                                        </span>
+                                        <span class="badge bg-success">Diterima</span>
                                     </div>
                                     <h6 class="fw-bold mb-1" style="color:#000000;"><?= htmlspecialchars($pkIkut['nama_paket']); ?></h6>
                                     <div class="small mb-2" style="color:#000000;">
@@ -584,9 +812,17 @@ require_once $root . '/includes/navbar.php';
                                         &bull; Program <?= htmlspecialchars($pkIkut['jenis_program']); ?>
                                     </div>
                                     <div class="small mb-1" style="color:#000000;">
-                                        <strong>Kelas:</strong> <?= htmlspecialchars($pkIkut['nama_kelas'] ?? 'Menunggu penempatan kelas'); ?>
-                                        <?php if (!empty($pkIkut['jadwal_hari'])): ?>
-                                            (<?= htmlspecialchars($pkIkut['jadwal_hari'] . ' ' . substr((string)$pkIkut['jam_mulai'], 0, 5) . '-' . substr((string)$pkIkut['jam_selesai'], 0, 5)); ?> WITA)
+                                        <?php if (!empty($pkIkut['is_penempatan_sah']) && !empty($pkIkut['nama_kelas'])): ?>
+                                            <strong>Kelas:</strong> <?= htmlspecialchars($pkIkut['nama_kelas']); ?>
+                                            <?php if (!empty($pkIkut['jadwal_hari'])): ?>
+                                                (<?= htmlspecialchars($pkIkut['jadwal_hari'] . ' ' . substr((string)$pkIkut['jam_mulai'], 0, 5) . '-' . substr((string)$pkIkut['jam_selesai'], 0, 5)); ?> WITA
+                                                <?= !empty($pkIkut['nama_tutor']) ? ' &bull; ' . htmlspecialchars($pkIkut['nama_tutor']) : ''; ?>
+                                                <?= !empty($pkIkut['nama_ruangan']) ? ' &bull; ' . htmlspecialchars($pkIkut['nama_ruangan']) : ''; ?>)
+                                            <?php else: ?>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">Belum dijadwalkan</span>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <strong>Kelas:</strong> <span class="text-muted">Menunggu penempatan kelas oleh Admin</span>
                                         <?php endif; ?>
                                     </div>
                                     <?php if (!empty($pkIkut['fasilitas'])): ?>
@@ -599,12 +835,13 @@ require_once $root . '/includes/navbar.php';
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <p class="text-muted mb-0 small">Belum ada paket belajar yang sedang diikuti saat ini.</p>
+                    <p class="text-muted mb-0 small">Belum ada paket belajar berstatus Diterima yang sedang diikuti saat ini.</p>
                 <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>
 
+    <?php if (!$is_siswa): ?>
     <!-- STATISTIK -->
     <div class="paket-statistics">
 
@@ -669,6 +906,18 @@ require_once $root . '/includes/navbar.php';
         </div>
 
     </div>
+    <?php else: ?>
+    <div class="alert border-0 shadow-sm mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2" style="background:#E8FDFF;border:1px solid #98EDE1 !important;border-radius:14px;color:#173B38;">
+        <div>
+            <i class="bi bi-mortarboard-fill me-2" style="color:#287e72;"></i>
+            Menampilkan paket belajar aktif sesuai jenjang pendidikan Anda:
+            <strong><?= htmlspecialchars($jenjang_siswa_login !== '' ? $jenjang_siswa_login : 'Belum Terdaftar', ENT_QUOTES, 'UTF-8'); ?></strong>
+        </div>
+        <a href="<?= base_url('portal_siswa/dashboard_siswa.php?menu=paket'); ?>" class="btn btn-sm fw-semibold" style="background:#98EDE1;color:#000000;border:1px solid #76d8ca;border-radius:8px;">
+            Buka Pemilihan Paket
+        </a>
+    </div>
+    <?php endif; ?>
 
     <!-- DAFTAR PAKET -->
     <div class="row g-4">
@@ -780,12 +1029,18 @@ require_once $root . '/includes/navbar.php';
                                     </div>
                                     <?php if (!empty($jadwalPaketItems)): ?>
                                         <?php foreach (array_slice($jadwalPaketItems, 0, 2) as $jpi): ?>
-                                            <div class="small d-flex justify-content-between align-items-center py-1">
+                                            <div class="small d-flex justify-content-between align-items-center py-1 gap-2">
                                                 <span class="text-dark fw-medium">
                                                     <?= htmlspecialchars($jpi['nama_kelas']); ?>:
-                                                    <?= !empty($jpi['hari'])
-                                                        ? htmlspecialchars($jpi['hari'] . ' ' . substr((string)$jpi['jam_mulai'], 0, 5) . '-' . substr((string)$jpi['jam_selesai'], 0, 5))
-                                                        : '<span class="text-warning-emphasis">Belum dijadwalkan</span>'; ?>
+                                                    <?php if (!empty($jpi['hari'])): ?>
+                                                        <?= htmlspecialchars($jpi['hari'] . ' ' . substr((string)$jpi['jam_mulai'], 0, 5) . '-' . substr((string)$jpi['jam_selesai'], 0, 5)); ?>
+                                                    <?php elseif (($jpi['latest_status_jadwal'] ?? '') === 'Dibatalkan'): ?>
+                                                        <span class="text-danger">Belum dijadwalkan (jadwal lama dibatalkan)</span>
+                                                    <?php elseif (empty($jpi['id_tutor'])): ?>
+                                                        <span class="text-warning-emphasis">Belum dijadwalkan (tutor belum dipilih)</span>
+                                                    <?php else: ?>
+                                                        <span class="text-warning-emphasis">Belum dijadwalkan</span>
+                                                    <?php endif; ?>
                                                 </span>
                                                 <?php
                                                 $kapJ = (int)($jpi['kapasitas'] ?? 0);
@@ -928,7 +1183,21 @@ require_once $root . '/includes/navbar.php';
                                                         ?>
                                                         <tr>
                                                             <td><strong><?= htmlspecialchars($jpi['nama_kelas']); ?></strong></td>
-                                                            <td><?= !empty($jpi['hari']) ? htmlspecialchars($jpi['hari'] . ', ' . substr((string)$jpi['jam_mulai'], 0, 5) . '-' . substr((string)$jpi['jam_selesai'], 0, 5) . ' WITA') : 'Belum dijadwalkan'; ?></td>
+                                                            <td>
+                                                                <?php if (!empty($jpi['hari'])): ?>
+                                                                    <?= htmlspecialchars($jpi['hari'] . ', ' . substr((string)$jpi['jam_mulai'], 0, 5) . '-' . substr((string)$jpi['jam_selesai'], 0, 5) . ' WITA'); ?>
+                                                                <?php elseif (($jpi['latest_status_jadwal'] ?? '') === 'Dibatalkan'): ?>
+                                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Belum dijadwalkan (Dibatalkan)</span>
+                                                                    <?php if ($can_manage_csp): ?>
+                                                                        <a href="<?= base_url('modules/jadwal/index.php'); ?>" class="small d-block mt-1 text-decoration-none">Jadwalkan via CSP &rarr;</a>
+                                                                    <?php endif; ?>
+                                                                <?php else: ?>
+                                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Belum dijadwalkan</span>
+                                                                    <?php if ($can_manage_csp && !empty($jpi['id_tutor'])): ?>
+                                                                        <a href="<?= base_url('modules/jadwal/index.php'); ?>" class="small d-block mt-1 text-decoration-none">Jadwalkan via CSP &rarr;</a>
+                                                                    <?php endif; ?>
+                                                                <?php endif; ?>
+                                                            </td>
                                                             <td><?= htmlspecialchars($jpi['nama_tutor'] ?? '-'); ?></td>
                                                             <td><?= htmlspecialchars($jpi['nama_ruangan'] ?? '-'); ?></td>
                                                             <td><?= (int)$jpi['terisi']; ?> / <?= $kapJ; ?></td>
@@ -1172,86 +1441,52 @@ require_once $root . '/includes/navbar.php';
                         class="modal fade modal-hapus-paket"
                         id="modalHapusPaket<?= (int) $pk['id_paket']; ?>"
                         tabindex="-1"
+                        aria-labelledby="judulHapusPaket<?= (int) $pk['id_paket']; ?>"
                         aria-hidden="true"
                     >
-
-                        <div class="modal-dialog modal-dialog-centered modal-sm">
+                        <div class="modal-dialog modal-dialog-centered">
                             <div class="modal-content">
 
                                 <div class="modal-header">
-                                    <h5 class="modal-title">
+                                    <h5 class="modal-title" id="judulHapusPaket<?= (int) $pk['id_paket']; ?>">
                                         Konfirmasi Hapus
                                     </h5>
-
-                                    <button
-                                        type="button"
-                                        class="btn-close"
-                                        data-bs-dismiss="modal"
-                                        aria-label="Close"
-                                    ></button>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                                 </div>
 
                                 <div class="modal-body text-center">
-
                                     <div class="icon-hapus">
                                         <i class="bi bi-trash3"></i>
                                     </div>
 
-                                    <h6 class="fw-bold mb-2">
-                                        Hapus Paket Belajar?
-                                    </h6>
-
-                                    <p class="text-muted small mb-2">
-                                        Apakah Anda yakin ingin menghapus paket berikut?
+                                    <h4 class="judul-konfirmasi">Hapus Paket Belajar?</h4>
+                                    <p class="deskripsi-hapus">
+                                        Apakah Anda yakin ingin menghapus paket belajar berikut?
                                     </p>
 
                                     <div class="nama-paket-hapus">
-                                        <?= htmlspecialchars($pk['nama_paket']); ?>
+                                        <?= htmlspecialchars($pk['nama_paket'], ENT_QUOTES, 'UTF-8'); ?>
                                     </div>
 
-                                    <p class="text-muted small mt-3 mb-0">
-                                        Data yang sudah dihapus tidak dapat dikembalikan.
-                                    </p>
-
+                                    <div class="peringatan-hapus">
+                                        <i class="bi bi-exclamation-circle"></i>
+                                        <span>Data yang sudah dihapus tidak dapat dikembalikan. Paket yang masih digunakan siswa atau kelas tidak dapat dihapus.</span>
+                                    </div>
                                 </div>
 
-                                <div class="modal-footer justify-content-center">
-
-                                    <button
-                                        type="button"
-                                        class="btn-paket-secondary"
-                                        data-bs-dismiss="modal"
-                                    >
+                                <div class="modal-footer">
+                                    <button type="button" class="btn-paket-secondary" data-bs-dismiss="modal">
                                         Batal
                                     </button>
 
-                                    <form
-                                        action="<?= base_url('modules/paket/delete.php'); ?>"
-                                        method="POST"
-                                    >
-
-                                        <input
-                                            type="hidden"
-                                            name="id_paket"
-                                            value="<?= (int) $pk['id_paket']; ?>"
-                                        >
-
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value="<?= htmlspecialchars($_SESSION['csrf_token']); ?>"
-                                        >
-
-                                        <button
-                                            type="submit"
-                                            class="btn-konfirmasi-hapus"
-                                        >
-                                            <i class="bi bi-trash"></i>
+                                    <form action="<?= base_url('modules/paket/delete.php'); ?>" method="POST">
+                                        <input type="hidden" name="id_paket" value="<?= (int) $pk['id_paket']; ?>">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <button type="submit" class="btn-konfirmasi-hapus">
+                                            <i class="bi bi-trash3 me-1"></i>
                                             Ya, Hapus
                                         </button>
-
                                     </form>
-
                                 </div>
 
                             </div>
@@ -1268,7 +1503,7 @@ require_once $root . '/includes/navbar.php';
                 <div class="paket-empty">
                     <i class="bi bi-journals"></i>
                     <strong>Belum Ada Paket Belajar</strong>
-                    <span>Silakan tambahkan paket belajar baru.</span>
+                    <span><?= $is_siswa ? 'Belum tersedia paket belajar untuk jenjang pendidikan Anda.' : 'Silakan tambahkan paket belajar baru.'; ?></span>
                 </div>
             </div>
 
@@ -1304,12 +1539,17 @@ require_once $root . '/includes/navbar.php';
                                     <th>Paket Belajar</th>
                                     <th>Durasi</th>
                                     <th>Harga</th>
+                                    <th>Kelas &amp; Jadwal Resmi</th>
                                     <th>Tanggal Daftar</th>
                                     <th>Status</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php foreach ($siswa_paket_overview['riwayat_paket'] as $rw): ?>
+                                    <?php
+                                    $stRw = $rw['status_pendaftaran'] ?? 'Menunggu';
+                                    $clsRw = $stRw === 'Diterima' ? 'bg-success' : ($stRw === 'Menunggu' ? 'bg-warning text-dark' : 'bg-danger');
+                                    ?>
                                     <tr>
                                         <td><strong><?= htmlspecialchars($rw['nomor_registrasi']); ?></strong></td>
                                         <td>
@@ -1318,12 +1558,28 @@ require_once $root . '/includes/navbar.php';
                                         </td>
                                         <td><?= htmlspecialchars($rw['durasi'] ?? '1 Bulan'); ?></td>
                                         <td><?= format_rupiah($rw['harga']); ?></td>
+                                        <td>
+                                            <?php if ($stRw === 'Diterima' && !empty($rw['is_penempatan_sah']) && !empty($rw['nama_kelas'])): ?>
+                                                <strong><?= htmlspecialchars($rw['nama_kelas']); ?></strong>
+                                                <?php if (!empty($rw['jadwal_hari'])): ?>
+                                                    <small class="d-block text-muted">
+                                                        <?= htmlspecialchars($rw['jadwal_hari'] . ' ' . substr((string)$rw['jam_mulai'], 0, 5) . '-' . substr((string)$rw['jam_selesai'], 0, 5)); ?> WITA
+                                                        <?= !empty($rw['nama_tutor']) ? ' &bull; ' . htmlspecialchars($rw['nama_tutor']) : ''; ?>
+                                                        <?= !empty($rw['nama_ruangan']) ? ' &bull; ' . htmlspecialchars($rw['nama_ruangan']) : ''; ?>
+                                                    </small>
+                                                <?php else: ?>
+                                                    <small class="d-block text-muted">Belum dijadwalkan</small>
+                                                <?php endif; ?>
+                                            <?php elseif ($stRw === 'Diterima'): ?>
+                                                <span class="text-muted small">Menunggu penempatan kelas</span>
+                                            <?php elseif ($stRw === 'Menunggu'): ?>
+                                                <span class="text-muted small">Belum ditempatkan (menunggu verifikasi)</span>
+                                            <?php else: ?>
+                                                <span class="text-muted small">Tidak ditempatkan</span>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= format_tanggal($rw['tanggal_pendaftaran']); ?></td>
                                         <td>
-                                            <?php
-                                            $stRw = $rw['status_pendaftaran'] ?? 'Menunggu';
-                                            $clsRw = $stRw === 'Diterima' ? 'bg-success' : ($stRw === 'Menunggu' ? 'bg-warning text-dark' : 'bg-danger');
-                                            ?>
                                             <span class="badge <?= $clsRw; ?>"><?= htmlspecialchars($stRw); ?></span>
                                         </td>
                                     </tr>

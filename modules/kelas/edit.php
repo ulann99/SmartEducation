@@ -6,6 +6,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/jadwal_calendar_helper.php';
 require_permission('kelas', 'manage');
 
 $redirect = base_url('modules/kelas/index.php');
@@ -72,7 +73,7 @@ try {
                   SELECT 1 FROM pendaftaran p2
                   WHERE p2.id_siswa = ak.id_siswa
                     AND p2.id_paket = ?
-                    AND p2.status_pendaftaran <> 'Ditolak'
+                    AND p2.status_pendaftaran = 'Diterima'
               )
         ");
         $cekAnggotaMismatch->execute([$id, $id_paket]);
@@ -83,7 +84,8 @@ try {
 
     if ($id_tutor !== null) {
         $cekTutor = $pdo->prepare("
-            SELECT id_tutor, nama_tutor FROM tutor
+            SELECT id_tutor, nama_tutor, status_tutor, hari_tersedia, jam_tersedia_mulai, jam_tersedia_selesai
+            FROM tutor
             WHERE id_tutor = ? AND status_tutor = 'Aktif'
         ");
         $cekTutor->execute([$id_tutor]);
@@ -124,8 +126,8 @@ try {
         throw new Exception("Maksimal siswa ({$max_siswa}) tidak boleh melebihi kapasitas ruangan ({$kapasitasRuang}).");
     }
 
-    // Periksa bentrok jika kelas memiliki jadwal aktif
-    $stmtJadwalAktif = $pdo->prepare("SELECT id_jadwal, hari, jam_mulai, jam_selesai FROM jadwal WHERE id_kelas = ? AND status_jadwal = 'Aktif'");
+    // Periksa bentrok & ketersediaan jika kelas memiliki jadwal aktif
+    $stmtJadwalAktif = $pdo->prepare("SELECT id_jadwal, hari, tanggal, jam_mulai, jam_selesai FROM jadwal WHERE id_kelas = ? AND status_jadwal = 'Aktif'");
     $stmtJadwalAktif->execute([$id]);
     $jadwalAktifRows = $stmtJadwalAktif->fetchAll(PDO::FETCH_ASSOC);
 
@@ -134,38 +136,52 @@ try {
             throw new Exception('Kelas yang sudah memiliki jadwal aktif wajib memiliki Tutor dan Ruangan.');
         }
         foreach ($jadwalAktifRows as $ja) {
+            $tAvailErr = jadwal_check_tutor_availability($tutorRow, $ja['hari'], $ja['jam_mulai'], $ja['jam_selesai']);
+            if ($tAvailErr !== null) {
+                throw new Exception($tAvailErr);
+            }
+            $jaTgl = !empty($ja['tanggal']) ? $ja['tanggal'] : null;
+
             $cekBT = $pdo->prepare("
-                SELECT k2.nama_kelas
+                SELECT k2.nama_kelas, j2.tanggal
                 FROM jadwal j2
                 INNER JOIN kelas k2 ON k2.id_kelas = j2.id_kelas
                 WHERE j2.status_jadwal = 'Aktif'
                   AND j2.id_kelas <> ?
                   AND j2.id_tutor = ?
-                  AND j2.hari = ?
+                  AND (
+                      (j2.tanggal IS NOT NULL AND ? IS NOT NULL AND j2.tanggal = ?)
+                      OR ((j2.tanggal IS NULL OR ? IS NULL) AND j2.hari = ?)
+                  )
                   AND j2.jam_mulai < ?
                   AND j2.jam_selesai > ?
                 LIMIT 1
             ");
-            $cekBT->execute([$id, $id_tutor, $ja['hari'], $ja['jam_selesai'], $ja['jam_mulai']]);
+            $cekBT->execute([$id, $id_tutor, $jaTgl, $jaTgl, $jaTgl, $ja['hari'], $ja['jam_selesai'], $ja['jam_mulai']]);
             if ($bt = $cekBT->fetch(PDO::FETCH_ASSOC)) {
-                throw new Exception("Bentrok Tutor dengan kelas '{$bt['nama_kelas']}' pada {$ja['hari']} " . substr($ja['jam_mulai'], 0, 5) . ".");
+                $tglB = !empty($bt['tanggal']) ? " ({$bt['tanggal']})" : '';
+                throw new Exception("Bentrok Tutor dengan kelas '{$bt['nama_kelas']}' pada {$ja['hari']}{$tglB} " . substr($ja['jam_mulai'], 0, 5) . ".");
             }
 
             $cekBR = $pdo->prepare("
-                SELECT k2.nama_kelas
+                SELECT k2.nama_kelas, j2.tanggal
                 FROM jadwal j2
                 INNER JOIN kelas k2 ON k2.id_kelas = j2.id_kelas
                 WHERE j2.status_jadwal = 'Aktif'
                   AND j2.id_kelas <> ?
                   AND j2.id_ruangan = ?
-                  AND j2.hari = ?
+                  AND (
+                      (j2.tanggal IS NOT NULL AND ? IS NOT NULL AND j2.tanggal = ?)
+                      OR ((j2.tanggal IS NULL OR ? IS NULL) AND j2.hari = ?)
+                  )
                   AND j2.jam_mulai < ?
                   AND j2.jam_selesai > ?
                 LIMIT 1
             ");
-            $cekBR->execute([$id, $id_ruangan, $ja['hari'], $ja['jam_selesai'], $ja['jam_mulai']]);
+            $cekBR->execute([$id, $id_ruangan, $jaTgl, $jaTgl, $jaTgl, $ja['hari'], $ja['jam_selesai'], $ja['jam_mulai']]);
             if ($br = $cekBR->fetch(PDO::FETCH_ASSOC)) {
-                throw new Exception("Bentrok Ruangan dengan kelas '{$br['nama_kelas']}' pada {$ja['hari']} " . substr($ja['jam_mulai'], 0, 5) . ".");
+                $tglB = !empty($br['tanggal']) ? " ({$br['tanggal']})" : '';
+                throw new Exception("Bentrok Ruangan dengan kelas '{$br['nama_kelas']}' pada {$ja['hari']}{$tglB} " . substr($ja['jam_mulai'], 0, 5) . ".");
             }
         }
     }
@@ -194,6 +210,10 @@ try {
     // Sinkronkan jadwal aktif dengan perubahan tutor/ruangan/status kelas
     if ($status_kelas !== 'Aktif') {
         $pdo->prepare("UPDATE jadwal SET status_jadwal = 'Dibatalkan' WHERE id_kelas = ? AND status_jadwal = 'Aktif'")
+            ->execute([$id]);
+        $pdo->prepare("UPDATE kelas SET hari = NULL, jam_mulai = NULL, jam_selesai = NULL WHERE id_kelas = ?")
+            ->execute([$id]);
+        $pdo->prepare("UPDATE pendaftaran SET id_jadwal = NULL WHERE id_kelas = ?")
             ->execute([$id]);
     } elseif (!empty($jadwalAktifRows)) {
         $pdo->prepare("UPDATE jadwal SET id_tutor = ?, id_ruangan = ? WHERE id_kelas = ? AND status_jadwal = 'Aktif'")

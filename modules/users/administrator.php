@@ -80,8 +80,8 @@ require_once $root . '/includes/navbar.php';
 
     <div class="admin-heading">
         <div>
-            <h3>Manajemen Administrator</h3>
-            <p>Kelola akun administrator pengelola sistem Smart Education Parepare.</p>
+            <h3></h3>
+            <p></p>
         </div>
 
         <a href="<?= base_url('modules/users/tambah.php?from=administrator'); ?>"

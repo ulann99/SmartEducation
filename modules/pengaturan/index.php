@@ -125,8 +125,8 @@ require_once $root . '/includes/navbar.php';
 <div class="container-fluid py-3">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
         <div>
-            <h3 class="fw-bold mb-1" style="color:#173B38;">Pengaturan Sistem &amp; Pembayaran</h3>
-            <p class="text-muted small mb-0">Kelola informasi instansi, rekening bank tujuan transfer, gambar QRIS, dan petunjuk pembayaran siswa.</p>
+            <h3 class="fw-bold mb-1" style="color:#173B38;"></h3>
+            <p class="text-muted small mb-0"></p>
         </div>
     </div>
 

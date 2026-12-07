@@ -9,8 +9,9 @@ if (!defined('BASEPATH')) {
 }
 
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/jadwal_calendar_helper.php';
 
-require_permission('informasi_jadwal', 'monitor');
+require_permission('informasi_jadwal', 'view');
 
 $current_page = 'informasi_jadwal';
 $page_title = 'Informasi Jadwal';
@@ -37,6 +38,11 @@ $total_jadwal_aktif = (int)($statRow['total_aktif'] ?? 0);
 $total_csp          = (int)($statRow['total_csp'] ?? 0);
 $total_manual       = (int)($statRow['total_manual'] ?? 0);
 
+/* Bulan & Tahun Kalender Bulanan */
+$monthsId = jadwal_indonesian_months();
+$calYear = isset($_GET['tahun']) && $_GET['tahun'] !== '' ? (int)$_GET['tahun'] : (int)date('Y');
+$calMonth = isset($_GET['bulan']) && $_GET['bulan'] !== '' ? (int)$_GET['bulan'] : (int)date('n');
+
 /* Filter 7 kriteria simultan + Reset */
 $f_nama_siswa    = trim((string)($_GET['nama_siswa'] ?? ''));
 $f_id_tutor      = trim((string)($_GET['id_tutor'] ?? ''));
@@ -48,6 +54,15 @@ $f_status_jadwal = trim((string)($_GET['status_jadwal'] ?? ''));
 $req_page        = (int)($_GET['page'] ?? 1);
 $per_page        = 10;
 
+if ($f_tanggal !== '' && preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $f_tanggal, $mDt)) {
+    if (!isset($_GET['bulan'])) $calMonth = (int)$mDt[2];
+    if (!isset($_GET['tahun'])) $calYear = (int)$mDt[1];
+}
+$calYear = max(2020, min(2100, $calYear));
+$calMonth = max(1, min(12, $calMonth));
+$calPeriode = sprintf('%04d-%02d', $calYear, $calMonth);
+$calMonthName = $monthsId[$calMonth] ?? '';
+
 $jadwal_filters = [
     'nama_siswa'    => $f_nama_siswa,
     'id_tutor'      => $f_id_tutor,
@@ -56,9 +71,10 @@ $jadwal_filters = [
     'tanggal'       => $f_tanggal,
     'id_ruangan'    => $f_id_ruangan,
     'status_jadwal' => $f_status_jadwal,
+    'periode'       => $calPeriode,
 ];
 
-if (($userNow['role'] ?? '') === 'siswa_orang_tua') {
+if (rbac_normalize_role($userNow['role'] ?? '') === 'siswa_orang_tua') {
     $jadwal_filters['id_siswa'] = (int)($userNow['id_siswa'] ?? 0);
 }
 
@@ -67,6 +83,13 @@ $pg = paginate_params($total_filtered, $per_page, $req_page);
 $jadwal_list = get_jadwal_list($pdo, $jadwal_filters, $pg['per_page'], $pg['offset']);
 $total_jadwal = $total_jadwal_aktif;
 
+// Data untuk kalender bulanan (tanpa limit pagination; default hanya status Aktif kecuali difilter manual)
+$calendarFilters = $jadwal_filters;
+if ($calendarFilters['status_jadwal'] === '') {
+    $calendarFilters['status_jadwal'] = 'Aktif';
+}
+$calendar_rows = get_jadwal_list($pdo, $calendarFilters, null, 0);
+
 $tutor_aktif_list = $pdo->query("SELECT id_tutor, kode_tutor, nama_tutor, keahlian FROM tutor WHERE status_tutor = 'Aktif' ORDER BY nama_tutor ASC")->fetchAll(PDO::FETCH_ASSOC);
 $ruangan_aktif_list = $pdo->query("SELECT id_ruangan, kode_ruangan, nama_ruangan, kapasitas, lokasi FROM ruangan WHERE status_ruangan = 'Aktif' ORDER BY nama_ruangan ASC")->fetchAll(PDO::FETCH_ASSOC);
 $paket_aktif_list = $pdo->query("SELECT id_paket, kode_paket, nama_paket, jenjang FROM paket_belajar WHERE LOWER(status) = 'aktif' ORDER BY FIELD(jenjang, 'TK','SD','SMP','SMA','Semua'), nama_paket ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -74,6 +97,8 @@ $paket_aktif_list = $pdo->query("SELECT id_paket, kode_paket, nama_paket, jenjan
 $konflik_jadwal = audit_jadwal_conflicts($pdo);
 
 $filterQueryParams = [
+    'bulan'         => $calMonth,
+    'tahun'         => $calYear,
     'nama_siswa'    => $f_nama_siswa,
     'id_tutor'      => $f_id_tutor,
     'id_paket'      => $f_id_paket,
@@ -83,6 +108,19 @@ $filterQueryParams = [
     'status_jadwal' => $f_status_jadwal,
 ];
 $hasAnyFilter = ($f_nama_siswa !== '' || $f_id_tutor !== '' || $f_id_paket !== '' || $f_hari !== '' || $f_tanggal !== '' || $f_id_ruangan !== '' || $f_status_jadwal !== '');
+
+$prevDt = new DateTime("{$calYear}-{$calMonth}-01");
+$prevDt->modify('-1 month');
+$nextDt = new DateTime("{$calYear}-{$calMonth}-01");
+$nextDt->modify('+1 month');
+$prevParams = $filterQueryParams;
+$prevParams['bulan'] = (int)$prevDt->format('n');
+$prevParams['tahun'] = (int)$prevDt->format('Y');
+$nextParams = $filterQueryParams;
+$nextParams['bulan'] = (int)$nextDt->format('n');
+$nextParams['tahun'] = (int)$nextDt->format('Y');
+$prevCalUrl = base_url('modules/jadwal/informasi.php?' . http_build_query($prevParams));
+$nextCalUrl = base_url('modules/jadwal/informasi.php?' . http_build_query($nextParams));
 
 require_once BASEPATH . '/includes/header.php';
 require_once BASEPATH . '/includes/sidebar.php';
@@ -284,32 +322,114 @@ require_once BASEPATH . '/includes/navbar.php';
         min-width: 950px;
     }
 }
+
+/* FILTER JADWAL: FONT KECIL DAN DROPDOWN TIDAK BERTABRAKAN */
+#formFilterJadwal label.form-label {
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap;
+}
+
+#formFilterJadwal input.form-control,
+#formFilterJadwal select.form-select {
+    width: 100%;
+    min-width: 0;
+    font-size: 11px !important;
+    box-sizing: border-box;
+}
+
+#formFilterJadwal input.form-control::placeholder {
+    font-size: 11px !important;
+}
+
+#formFilterJadwal select.form-select {
+    padding-right: 2rem !important;
+    background-position: right 0.55rem center !important;
+    background-size: 12px 9px !important;
+    text-overflow: ellipsis;
+}
+
+#formFilterJadwal button,
+#formFilterJadwal a.btn {
+    font-size: 11px !important;
+}
+
+/* Pada layar desktop, atur lebar setiap filter agar dropdown cukup luas */
+@media (min-width: 1200px) {
+    #formFilterJadwal {
+        display: grid !important;
+        grid-template-columns:
+            minmax(125px, 1.3fr)
+            minmax(125px, 1.3fr)
+            minmax(145px, 1.5fr)
+            minmax(82px, 0.8fr)
+            minmax(155px, 1.5fr)
+            minmax(100px, 1fr)
+            minmax(100px, 1fr)
+            minmax(72px, 0.7fr);
+        gap: 8px !important;
+        margin: 0 !important;
+        --bs-gutter-x: 0;
+        --bs-gutter-y: 0;
+    }
+
+    #formFilterJadwal > [class*="col-"] {
+        width: auto !important;
+        max-width: none !important;
+        padding: 0 !important;
+    }
+}
+
+/* Tablet: susun filter menjadi beberapa kolom agar tidak saling berhimpitan */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    #formFilterJadwal {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px !important;
+        margin: 0 !important;
+        --bs-gutter-x: 0;
+        --bs-gutter-y: 0;
+    }
+
+    #formFilterJadwal > [class*="col-"] {
+        width: auto !important;
+        max-width: none !important;
+        padding: 0 !important;
+    }
+}
 </style>
 
 <div class="schedule-page">
 
-    <!-- JUDUL HALAMAN -->
+    <! JUDUL HALAMAN >
 
-    <div class="schedule-heading">
-
-        <h2>
-           
-        </h2>
-
-        <p>
-           
-        </p>
-
+    <div class="schedule-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h2><i class="bi bi-calendar3 text-success me-2"></i>Informasi &amp; Kalender Jadwal Pembelajaran</h2>
+            <p>Tampilan kalender bulanan penuh serta pengelolaan jadwal resmi berbasis database.</p>
+        </div>
+        <form method="GET" action="" class="d-flex align-items-center gap-2 flex-wrap">
+            <select name="bulan" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                <?php foreach ($monthsId as $mNum => $mLbl): ?>
+                    <option value="<?= (int)$mNum; ?>" <?= $calMonth === (int)$mNum ? 'selected' : ''; ?>><?= htmlspecialchars($mLbl, ENT_QUOTES, 'UTF-8'); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <select name="tahun" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                <?php for ($y = (int)date('Y') - 1; $y <= (int)date('Y') + 2; $y++): ?>
+                    <option value="<?= $y; ?>" <?= $calYear === $y ? 'selected' : ''; ?>><?= $y; ?></option>
+                <?php endfor; ?>
+            </select>
+            <?php if ($can_manage_csp): ?>
+                <a href="<?= base_url('modules/jadwal/index.php?bulan=' . $calMonth . '&tahun=' . $calYear); ?>" class="btn-schedule">
+                    <i class="bi bi-cpu"></i> Generate Jadwal Bulanan
+                </a>
+            <?php endif; ?>
+        </form>
     </div>
 
+    <?php if ($is_admin_role): ?>
     <?php if (empty($konflik_jadwal)): ?>
-        <div class="alert alert-success border-0 shadow-sm d-flex align-items-center gap-2 mb-4" style="background:#E8F7F4;color:#173B38;">
-            <i class="bi bi-shield-check fs-5 text-success"></i>
-            <div>
-                <strong>Audit Konflik Jadwal: 0 Konflik Terdeteksi.</strong>
-                <span class="small d-block text-muted">Seluruh jadwal aktif memenuhi aturan bebas bentrok tutor, ruangan, siswa, kapasitas, dan kesesuaian paket.</span>
-            </div>
-        </div>
+       
     <?php else: ?>
         <div class="alert alert-danger border-0 shadow-sm mb-4">
             <div class="fw-bold mb-1">
@@ -323,8 +443,9 @@ require_once BASEPATH . '/includes/navbar.php';
             </ul>
         </div>
     <?php endif; ?>
+    <?php endif; ?>
 
-    <!-- STATISTIK -->
+    <! STATISTIK >
 
     <div class="row g-3 mb-4">
 
@@ -390,10 +511,12 @@ require_once BASEPATH . '/includes/navbar.php';
 
     </div>
 
-    <!-- FILTER JADWAL (7 KRITERIA) -->
+    <! FILTER JADWAL (7 KRITERIA) >
     <div class="card border-0 shadow-sm mb-4" style="border-radius:16px;">
         <div class="card-body p-3">
             <form method="GET" action="" id="formFilterJadwal" class="row g-2 align-items-end">
+                <input type="hidden" name="bulan" value="<?= (int)$calMonth; ?>">
+                <input type="hidden" name="tahun" value="<?= (int)$calYear; ?>">
                 <div class="col-md-3 col-lg-2">
                     <label class="form-label small fw-semibold text-muted mb-1">Nama Siswa</label>
                     <input type="text" name="nama_siswa" class="form-control form-control-sm jadwal-filter-text"
@@ -402,7 +525,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <div class="col-md-3 col-lg-2">
                     <label class="form-label small fw-semibold text-muted mb-1">Nama Tutor</label>
                     <select name="id_tutor" class="form-select form-select-sm jadwal-filter-auto">
-                        <option value="">-- Semua Tutor --</option>
+                        <option value=""> Semua Tutor </option>
                         <?php foreach ($tutor_aktif_list as $ta): ?>
                             <option value="<?= (int)$ta['id_tutor']; ?>" <?= ($f_id_tutor == $ta['id_tutor']) ? 'selected' : ''; ?>>
                                 <?= htmlspecialchars($ta['nama_tutor'], ENT_QUOTES, 'UTF-8'); ?>
@@ -413,7 +536,7 @@ require_once BASEPATH . '/includes/navbar.php';
                 <div class="col-md-3 col-lg-2">
                     <label class="form-label small fw-semibold text-muted mb-1">Paket Belajar</label>
                     <select name="id_paket" class="form-select form-select-sm jadwal-filter-auto">
-                        <option value="">-- Semua Paket --</option>
+                        <option value=""> Semua Paket </option>
                         <?php foreach ($paket_aktif_list as $pa): ?>
                             <option value="<?= (int)$pa['id_paket']; ?>" <?= ($f_id_paket == $pa['id_paket']) ? 'selected' : ''; ?>>
                                 <?= htmlspecialchars(($pa['kode_paket'] ?? '') . ' - ' . $pa['nama_paket'], ENT_QUOTES, 'UTF-8'); ?>
@@ -425,7 +548,7 @@ require_once BASEPATH . '/includes/navbar.php';
                     <label class="form-label small fw-semibold text-muted mb-1">Hari</label>
                     <select name="hari" class="form-select form-select-sm jadwal-filter-auto">
                         <option value="">Semua</option>
-                        <?php foreach (['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'] as $hr): ?>
+                        <?php foreach (['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu',] as $hr): ?>
                             <option value="<?= $hr; ?>" <?= $f_hari === $hr ? 'selected' : ''; ?>><?= $hr; ?></option>
                         <?php endforeach; ?>
                     </select>
@@ -458,7 +581,7 @@ require_once BASEPATH . '/includes/navbar.php';
                     <button type="submit" class="btn btn-sm btn-success w-100" title="Terapkan Filter">
                         <i class="bi bi-funnel"></i>
                     </button>
-                    <a href="<?= base_url('modules/jadwal/informasi.php'); ?>" class="btn btn-sm btn-outline-secondary" title="Reset Filter">
+                    <a href="<?= base_url('modules/jadwal/informasi.php?bulan=' . $calMonth . '&tahun=' . $calYear); ?>" class="btn btn-sm btn-outline-secondary" title="Reset Filter">
                         <i class="bi bi-arrow-counterclockwise"></i>
                     </a>
                 </div>
@@ -466,7 +589,19 @@ require_once BASEPATH . '/includes/navbar.php';
         </div>
     </div>
 
-    <!-- DAFTAR JADWAL -->
+    <!-- KALENDER BULANAN PENUH (SENIN - MINGGU) -->
+    <?php
+    echo jadwal_render_monthly_calendar($calYear, $calMonth, $calendar_rows, [
+        'title'        => "Kalender Jadwal Bulanan — {$calMonthName} {$calYear}",
+        'subtitle'     => 'Kolom Senin–Minggu. Klik jadwal untuk detail lengkap; Admin dapat mengubah jadwal dengan validasi bentrok.',
+        'prev_url'     => $prevCalUrl,
+        'next_url'     => $nextCalUrl,
+        'can_manage'   => $can_manage_jadwal,
+        'modal_prefix' => 'infoCalModal',
+    ]);
+    ?>
+
+    <! DAFTAR JADWAL >
 
     <div class="schedule-card">
 
@@ -640,6 +775,7 @@ require_once BASEPATH . '/includes/navbar.php';
 
                                 <?php if ($can_manage_jadwal): ?>
                                 <td>
+                                    <?php if ($j['status_jadwal'] === 'Aktif'): ?>
                                     <div class="d-flex gap-1">
                                         <button type="button"
                                                 class="btn btn-sm btn-outline-success"
@@ -659,6 +795,8 @@ require_once BASEPATH . '/includes/navbar.php';
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal']) ?>">
                                             <input type="hidden" name="id_jadwal" value="<?= (int)$j['id_jadwal'] ?>">
                                             <input type="hidden" name="aksi" value="batalkan">
+                                            <input type="hidden" name="return_bulan" value="<?= (int)$calMonth ?>">
+                                            <input type="hidden" name="return_tahun" value="<?= (int)$calYear ?>">
                                             <button type="submit"
                                                     class="btn btn-sm btn-outline-danger"
                                                     title="Batalkan Jadwal">
@@ -666,6 +804,15 @@ require_once BASEPATH . '/includes/navbar.php';
                                             </button>
                                         </form>
                                     </div>
+                                    <?php elseif ($j['status_jadwal'] === 'Dibatalkan' && $can_manage_csp): ?>
+                                        <a href="<?= base_url('modules/jadwal/index.php'); ?>"
+                                           class="btn btn-sm btn-outline-primary"
+                                           title="Jadwalkan ulang melalui Penjadwalan Otomatis CSP">
+                                            <i class="bi bi-cpu me-1"></i>Jadwalkan CSP
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="text-muted small">-</span>
+                                    <?php endif; ?>
                                 </td>
                                 <?php endif; ?>
 
@@ -687,6 +834,7 @@ require_once BASEPATH . '/includes/navbar.php';
 
             <?php if ($can_manage_jadwal): ?>
             <?php foreach ($jadwal_list as $j): ?>
+                <?php if (($j['status_jadwal'] ?? '') !== 'Aktif') continue; ?>
                 <div class="modal fade" id="modalEditJadwal<?= (int)$j['id_jadwal'] ?>" tabindex="-1" aria-hidden="true">
                     <div class="modal-dialog modal-dialog-centered">
                         <div class="modal-content border-0 shadow">
@@ -704,6 +852,8 @@ require_once BASEPATH . '/includes/navbar.php';
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal']) ?>">
                                     <input type="hidden" name="id_jadwal" value="<?= (int)$j['id_jadwal'] ?>">
                                     <input type="hidden" name="aksi" value="ubah">
+                                    <input type="hidden" name="return_bulan" value="<?= (int)$calMonth ?>">
+                                    <input type="hidden" name="return_tahun" value="<?= (int)$calYear ?>">
 
                                     <div class="mb-3">
                                         <label class="form-label fw-semibold">Tutor Pengajar</label>
@@ -727,24 +877,36 @@ require_once BASEPATH . '/includes/navbar.php';
                                         </select>
                                     </div>
 
-                                    <div class="mb-3">
-                                        <label class="form-label fw-semibold">Hari</label>
-                                        <select name="hari" class="form-select" required>
-                                            <?php foreach (['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'] as $h): ?>
-                                                <option value="<?= $h ?>" <?= ($j['hari'] === $h) ? 'selected' : '' ?>><?= $h ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
+                                    <div class="row g-2 mb-3">
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold">Tanggal (Opsional / Sesi Spesifik)</label>
+                                            <input type="date" name="tanggal" class="form-control js-jadwal-tanggal" value="<?= htmlspecialchars((string)($j['tanggal'] ?? '')) ?>">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label fw-semibold">Hari Operasional</label>
+                                            <select name="hari" class="form-select js-jadwal-hari" required>
+                                                <?php foreach (jadwal_operational_days() as $h): ?>
+                                                    <option value="<?= $h ?>" <?= ($j['hari'] === $h) ? 'selected' : '' ?>><?= $h ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
                                     </div>
 
-                                    <div class="row g-2">
-                                        <div class="col-6">
-                                            <label class="form-label fw-semibold">Jam Mulai</label>
-                                            <input type="time" name="jam_mulai" class="form-control" value="<?= htmlspecialchars(substr($j['jam_mulai'], 0, 5)) ?>" required>
-                                        </div>
-                                        <div class="col-6">
-                                            <label class="form-label fw-semibold">Jam Selesai</label>
-                                            <input type="time" name="jam_selesai" class="form-control" value="<?= htmlspecialchars(substr($j['jam_selesai'], 0, 5)) ?>" required>
-                                        </div>
+                                    <?php
+                                    $curSlotVal = substr((string)$j['jam_mulai'], 0, 5) . ':00-' . substr((string)$j['jam_selesai'], 0, 5) . ':00';
+                                    $validSlotsForDay = jadwal_slots_by_day((string)$j['hari']);
+                                    ?>
+                                    <div class="mb-2">
+                                        <label class="form-label fw-semibold">Sesi Waktu Operasional</label>
+                                        <select name="sesi_slot" class="form-select js-jadwal-slot" data-current="<?= htmlspecialchars($curSlotVal, ENT_QUOTES, 'UTF-8') ?>" required>
+                                            <?php foreach ($validSlotsForDay as $vs): ?>
+                                                <?php $sVal = $vs['mulai'] . '-' . $vs['selesai']; ?>
+                                                <option value="<?= htmlspecialchars($sVal) ?>" <?= ($curSlotVal === $sVal) ? 'selected' : '' ?>>
+                                                    <?= htmlspecialchars($vs['label']) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <small class="text-muted d-block mt-1">Senin/Rabu/Jumat: 14.00–17.00 | Selasa/Kamis/Sabtu: 10.00–12.00 &amp; 14.00–17.00.</small>
                                     </div>
                                 </div>
                                 <div class="modal-footer">
@@ -758,6 +920,75 @@ require_once BASEPATH . '/includes/navbar.php';
                     </div>
                 </div>
             <?php endforeach; ?>
+
+            <!-- Modal Edit Dinamis saat mengklik sesi langsung di Kalender -->
+            <div class="modal fade" id="modalEditJadwalDynamic" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow">
+                        <form method="POST"
+                              action="<?= base_url('modules/jadwal/kelola_aksi.php') ?>"
+                              data-confirm="Simpan perubahan jadwal ini? Sistem akan memvalidasi bentrok tutor, ruangan, siswa, dan jam sekolah."
+                              data-confirm-title="Konfirmasi Ubah Jadwal"
+                              data-confirm-ok="Ya, Simpan Jadwal"
+                              data-confirm-icon="question">
+                            <div class="modal-header" style="background:#E8FDFF;color:#173B38;">
+                                <h5 class="modal-title fw-bold">Ubah Jadwal: <span id="dynEditNamaKelas">-</span></h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal']) ?>">
+                                <input type="hidden" name="id_jadwal" id="dynEditIdJadwal" value="">
+                                <input type="hidden" name="aksi" value="ubah">
+                                <input type="hidden" name="return_bulan" value="<?= (int)$calMonth ?>">
+                                <input type="hidden" name="return_tahun" value="<?= (int)$calYear ?>">
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Tutor Pengajar</label>
+                                    <select name="id_tutor" id="dynEditIdTutor" class="form-select" required>
+                                        <?php foreach ($tutor_aktif_list as $ta): ?>
+                                            <option value="<?= (int)$ta['id_tutor'] ?>"><?= htmlspecialchars($ta['nama_tutor']) ?> (<?= htmlspecialchars($ta['keahlian']) ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Ruangan</label>
+                                    <select name="id_ruangan" id="dynEditIdRuangan" class="form-select" required>
+                                        <?php foreach ($ruangan_aktif_list as $ra): ?>
+                                            <option value="<?= (int)$ra['id_ruangan'] ?>"><?= htmlspecialchars($ra['nama_ruangan']) ?> (Kapasitas: <?= (int)$ra['kapasitas'] ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6">
+                                        <label class="form-label fw-semibold">Tanggal</label>
+                                        <input type="date" name="tanggal" id="dynEditTanggal" class="form-control js-jadwal-tanggal">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label fw-semibold">Hari Operasional</label>
+                                        <select name="hari" id="dynEditHari" class="form-select js-jadwal-hari" required>
+                                            <?php foreach (jadwal_operational_days() as $h): ?>
+                                                <option value="<?= $h ?>"><?= $h ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Sesi Waktu Operasional</label>
+                                    <select name="sesi_slot" id="dynEditSlot" class="form-select js-jadwal-slot" required></select>
+                                    <small class="text-muted d-block mt-1">Validasi bentrok &amp; jam sekolah siswa dijalankan otomatis saat menyimpan.</small>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-success"><i class="bi bi-save me-1"></i> Simpan Perubahan</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
             <?php endif; ?>
 
         <?php else: ?>
@@ -795,21 +1026,105 @@ require_once BASEPATH . '/includes/navbar.php';
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('formFilterJadwal');
-    if (!form) return;
-    form.querySelectorAll('.jadwal-filter-auto').forEach(function (el) {
-        el.addEventListener('change', function () {
-            form.submit();
-        });
-    });
-    let timer = null;
-    form.querySelectorAll('.jadwal-filter-text').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-            clearTimeout(timer);
-            timer = setTimeout(function () {
+    if (form) {
+        form.querySelectorAll('.jadwal-filter-auto').forEach(function (el) {
+            el.addEventListener('change', function () {
                 form.submit();
-            }, 600);
+            });
+        });
+        let timer = null;
+        form.querySelectorAll('.jadwal-filter-text').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+                clearTimeout(timer);
+                timer = setTimeout(function () {
+                    form.submit();
+                }, 600);
+            });
+        });
+    }
+
+    const slotsByGroup = {
+        mwf: [
+            { value: '14:00:00-15:00:00', label: '14.00–15.00 WITA' },
+            { value: '15:00:00-16:00:00', label: '15.00–16.00 WITA' },
+            { value: '16:00:00-17:00:00', label: '16.00–17.00 WITA' }
+        ],
+        tts: [
+            { value: '10:00:00-11:00:00', label: '10.00–11.00 WITA' },
+            { value: '11:00:00-12:00:00', label: '11.00–12.00 WITA' },
+            { value: '14:00:00-15:00:00', label: '14.00–15.00 WITA' },
+            { value: '15:00:00-16:00:00', label: '15.00–16.00 WITA' },
+            { value: '16:00:00-17:00:00', label: '16.00–17.00 WITA' }
+        ]
+    };
+    const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    function refreshSlotSelect(modalEl, preferredSlot) {
+        const hariEl = modalEl.querySelector('.js-jadwal-hari');
+        const slotEl = modalEl.querySelector('.js-jadwal-slot');
+        if (!hariEl || !slotEl) return;
+        const h = hariEl.value;
+        const list = (h === 'Senin' || h === 'Rabu' || h === 'Jumat') ? slotsByGroup.mwf : slotsByGroup.tts;
+        const current = preferredSlot || slotEl.value || slotEl.getAttribute('data-current') || '';
+        slotEl.innerHTML = '';
+        let matched = false;
+        list.forEach(function (it) {
+            const opt = document.createElement('option');
+            opt.value = it.value;
+            opt.textContent = it.label;
+            if (it.value === current) {
+                opt.selected = true;
+                matched = true;
+            }
+            slotEl.appendChild(opt);
+        });
+        if (!matched && slotEl.options.length > 0) {
+            slotEl.options[0].selected = true;
+        }
+    }
+
+    document.querySelectorAll('.js-jadwal-hari').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            const modalEl = sel.closest('.modal');
+            if (modalEl) refreshSlotSelect(modalEl);
         });
     });
+
+    document.querySelectorAll('.js-jadwal-tanggal').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+            const modalEl = inp.closest('.modal');
+            if (!modalEl || !inp.value) return;
+            const d = new Date(inp.value + 'T00:00:00');
+            if (isNaN(d.getTime())) return;
+            const dayName = dayNames[d.getDay()];
+            const hariEl = modalEl.querySelector('.js-jadwal-hari');
+            if (dayName === 'Minggu') {
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({ icon: 'warning', title: 'Hari Minggu Libur', text: 'Tidak ada kegiatan pembelajaran pada hari Minggu.' });
+                }
+                inp.value = '';
+                return;
+            }
+            if (hariEl && dayName) {
+                hariEl.value = dayName;
+                refreshSlotSelect(modalEl);
+            }
+        });
+    });
+
+    window.openDynamicEditJadwal = function (data) {
+        const modalEl = document.getElementById('modalEditJadwalDynamic');
+        if (!modalEl || typeof bootstrap === 'undefined') return;
+        document.getElementById('dynEditNamaKelas').textContent = data.nama_kelas || '-';
+        document.getElementById('dynEditIdJadwal').value = data.id_jadwal || '';
+        if (data.id_tutor) document.getElementById('dynEditIdTutor').value = String(data.id_tutor);
+        if (data.id_ruangan) document.getElementById('dynEditIdRuangan').value = String(data.id_ruangan);
+        document.getElementById('dynEditTanggal').value = data.tanggal_raw || '';
+        document.getElementById('dynEditHari').value = data.hari || 'Senin';
+        const curSlot = (data.jam_mulai && data.jam_selesai) ? (data.jam_mulai + ':00-' + data.jam_selesai + ':00') : '';
+        refreshSlotSelect(modalEl, curSlot);
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    };
 });
 </script>
 

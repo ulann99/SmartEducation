@@ -55,7 +55,7 @@ function fetch_own_profile_data(PDO $pdo, int $user_id): ?array {
                 FROM pendaftaran pd
                 LEFT JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
                 WHERE pd.id_siswa = :sid
-                ORDER BY pd.id_pendaftaran DESC
+                ORDER BY FIELD(pd.status_pendaftaran, 'Diterima', 'Menunggu', 'Ditolak'), pd.id_pendaftaran DESC
             ");
             $stmtReg->execute([':sid' => $sid]);
             $linkedRegistrations = $stmtReg->fetchAll(PDO::FETCH_ASSOC);
@@ -66,6 +66,16 @@ function fetch_own_profile_data(PDO $pdo, int $user_id): ?array {
                 INNER JOIN kelas k ON k.id_kelas = ak.id_kelas AND k.status_kelas = 'Aktif'
                 LEFT JOIN paket_belajar pk ON pk.id_paket = k.id_paket
                 WHERE ak.id_siswa = :sid
+                  AND (
+                      k.id_paket IS NULL
+                      OR EXISTS (
+                          SELECT 1
+                          FROM pendaftaran pd_ok
+                          WHERE pd_ok.id_siswa = ak.id_siswa
+                            AND pd_ok.id_paket = k.id_paket
+                            AND pd_ok.status_pendaftaran = 'Diterima'
+                      )
+                  )
                 ORDER BY ak.id_anggota DESC
             ");
             $stmtCls->execute([':sid' => $sid]);

@@ -16,6 +16,7 @@ if (!defined('BASEPATH')) {
 
 require_once $root . '/config/database.php';
 require_once $root . '/config/helper.php';
+require_once $root . '/includes/paket_data_helper.php';
 
 require_permission('pendaftaran', 'manage');
 
@@ -106,7 +107,7 @@ if ($aksi === 'tambah_pendaftaran') {
 
         if ($id_jadwal && $id_jadwal > 0) {
             $stmtJ = $pdo->prepare("
-                SELECT j.id_jadwal, j.hari, j.jam_mulai, j.jam_selesai,
+                SELECT j.id_jadwal, j.hari, j.tanggal, j.jam_mulai, j.jam_selesai,
                        k.id_kelas, k.nama_kelas, k.max_siswa, r.kapasitas AS kapasitas_ruangan
                 FROM jadwal j
                 INNER JOIN kelas k ON k.id_kelas = j.id_kelas
@@ -141,27 +142,35 @@ if ($aksi === 'tambah_pendaftaran') {
                 throw new RuntimeException("Kuota kelas {$jRow['nama_kelas']} sudah penuh ({$terisi}/{$kap}).");
             }
 
-            /* Cek bentrok jadwal dengan kelas lain yang sudah diikuti siswa */
+            /* Cek bentrok jadwal dengan kelas lain yang sudah diikuti siswa (sadar tanggal) */
+            $jRowTgl = !empty($jRow['tanggal']) ? $jRow['tanggal'] : null;
             $stmtBentrok = $pdo->prepare("
-                SELECT k2.nama_kelas, j2.hari, j2.jam_mulai, j2.jam_selesai
+                SELECT k2.nama_kelas, j2.hari, j2.tanggal, j2.jam_mulai, j2.jam_selesai
                 FROM anggota_kelas ak
                 INNER JOIN jadwal j2 ON j2.id_kelas = ak.id_kelas AND j2.status_jadwal = 'Aktif'
                 INNER JOIN kelas k2 ON k2.id_kelas = ak.id_kelas
                 WHERE ak.id_siswa = ?
                   AND ak.id_kelas <> ?
-                  AND j2.hari = ?
+                  AND (
+                      (j2.tanggal IS NOT NULL AND ? IS NOT NULL AND j2.tanggal = ?)
+                      OR ((j2.tanggal IS NULL OR ? IS NULL) AND j2.hari = ?)
+                  )
                   AND j2.jam_mulai < ?
                   AND j2.jam_selesai > ?
                 LIMIT 1
             ");
-            $stmtBentrok->execute([$id_siswa, $id_kelas_pick, $jRow['hari'], $jRow['jam_selesai'], $jRow['jam_mulai']]);
+            $stmtBentrok->execute([$id_siswa, $id_kelas_pick, $jRowTgl, $jRowTgl, $jRowTgl, $jRow['hari'], $jRow['jam_selesai'], $jRow['jam_mulai']]);
             if ($b = $stmtBentrok->fetch(PDO::FETCH_ASSOC)) {
-                throw new RuntimeException("Jadwal bentrok dengan kelas {$b['nama_kelas']} ({$b['hari']} " . substr($b['jam_mulai'], 0, 5) . "-" . substr($b['jam_selesai'], 0, 5) . ").");
+                $tglB = !empty($b['tanggal']) ? ' ' . $b['tanggal'] : '';
+                throw new RuntimeException("Jadwal bentrok dengan kelas {$b['nama_kelas']} ({$b['hari']}{$tglB} " . substr($b['jam_mulai'], 0, 5) . "-" . substr($b['jam_selesai'], 0, 5) . ").");
             }
         }
 
         $nomor_reg = generate_entity_code($pdo, 'pendaftaran');
         $jenis_program = derive_program_by_paket($paketRow['nama_paket']);
+
+        $id_kelas_save = ($status_pendaftaran === 'Diterima') ? $id_kelas_pick : null;
+        $id_jadwal_save = ($status_pendaftaran === 'Diterima') ? $id_jadwal_pick : null;
 
         $stmtIns = $pdo->prepare("
             INSERT INTO pendaftaran (
@@ -180,8 +189,8 @@ if ($aksi === 'tambah_pendaftaran') {
             ':nomor'              => $nomor_reg,
             ':id_siswa'           => $id_siswa,
             ':id_paket'           => $id_paket,
-            ':id_kelas'           => $id_kelas_pick,
-            ':id_jadwal'          => $id_jadwal_pick,
+            ':id_kelas'           => $id_kelas_save,
+            ':id_jadwal'          => $id_jadwal_save,
             ':periode'            => $periode,
             ':tanggal'            => $tanggal_daftar,
             ':program'            => $jenis_program,
@@ -269,145 +278,17 @@ if ($aksi === 'verifikasi') {
     try {
         $pdo->beginTransaction();
 
-        $stmtD = $pdo->prepare("
-            SELECT pd.*, s.nama_lengkap, s.status_siswa, pk.nama_paket
-            FROM pendaftaran pd
-            INNER JOIN siswa s ON s.id_siswa = pd.id_siswa
-            INNER JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
-            WHERE pd.id_pendaftaran = ?
-            LIMIT 1
-            FOR UPDATE
-        ");
-        $stmtD->execute([$id_pendaftaran]);
-        $daftar = $stmtD->fetch(PDO::FETCH_ASSOC);
-        if (!$daftar) {
-            throw new RuntimeException('Data pendaftaran tidak ditemukan.');
-        }
-
-        $finalStatusDok = $status_dokumen !== '' ? $status_dokumen : ($daftar['status_dokumen'] ?: 'Belum Diunggah');
-        if ($finalStatusDok === 'Belum Diunggah' && !empty($daftar['bukti_siswa_aktif'])) {
-            $finalStatusDok = 'Menunggu Verifikasi';
-        }
-        $finalAlasanDok = ($finalStatusDok === 'Ditolak') ? $alasan_penolakan_dokumen : null;
-
-        $updateKelasId = $daftar['id_kelas'];
-        $updateJadwalId = $daftar['id_jadwal'];
-        $pesanExtra = '';
-
-        if ($status_pendaftaran === 'Diterima' && $id_kelas_penempatan && $id_kelas_penempatan > 0) {
-            if (($daftar['status_siswa'] ?? 'Aktif') !== 'Aktif') {
-                throw new RuntimeException('Siswa berstatus Nonaktif tidak dapat ditempatkan ke kelas.');
-            }
-            $stmtK = $pdo->prepare("
-                SELECT k.id_kelas, k.nama_kelas, k.id_paket, k.max_siswa, k.status_kelas,
-                       r.kapasitas AS kapasitas_ruangan
-                FROM kelas k
-                LEFT JOIN ruangan r ON r.id_ruangan = k.id_ruangan
-                WHERE k.id_kelas = ?
-                LIMIT 1
-                FOR UPDATE
-            ");
-            $stmtK->execute([$id_kelas_penempatan]);
-            $kRow = $stmtK->fetch(PDO::FETCH_ASSOC);
-            if (!$kRow || ($kRow['status_kelas'] ?? '') !== 'Aktif') {
-                throw new RuntimeException('Kelas penempatan tidak aktif atau tidak ditemukan.');
-            }
-            if ((int)$kRow['id_paket'] !== (int)$daftar['id_paket']) {
-                throw new RuntimeException('Kelas tidak sesuai dengan paket belajar pendaftaran ini.');
-            }
-
-            $cekAk = $pdo->prepare("SELECT id_anggota FROM anggota_kelas WHERE id_kelas = ? AND id_siswa = ?");
-            $cekAk->execute([$id_kelas_penempatan, (int)$daftar['id_siswa']]);
-            if (!$cekAk->fetch()) {
-                $stmtCnt = $pdo->prepare("SELECT COUNT(*) FROM anggota_kelas WHERE id_kelas = ?");
-                $stmtCnt->execute([$id_kelas_penempatan]);
-                $jml = (int)$stmtCnt->fetchColumn();
-                $kap = (int)($kRow['kapasitas_ruangan'] ?? 0);
-                $maxK = (int)($kRow['max_siswa'] ?? 0);
-                if ($maxK > 0 && ($kap <= 0 || $maxK < $kap)) {
-                    $kap = $maxK;
-                }
-                if ($kap > 0 && $jml >= $kap) {
-                    throw new RuntimeException("Kapasitas kelas {$kRow['nama_kelas']} sudah penuh.");
-                }
-
-                $stmtJK = $pdo->prepare("SELECT id_jadwal, hari, jam_mulai, jam_selesai FROM jadwal WHERE id_kelas = ? AND status_jadwal = 'Aktif'");
-                $stmtJK->execute([$id_kelas_penempatan]);
-                $jTargets = $stmtJK->fetchAll(PDO::FETCH_ASSOC);
-                if (!empty($jTargets)) {
-                    $stmtBentrok = $pdo->prepare("
-                        SELECT k2.nama_kelas, j2.hari, j2.jam_mulai, j2.jam_selesai
-                        FROM anggota_kelas ak
-                        INNER JOIN jadwal j2 ON j2.id_kelas = ak.id_kelas AND j2.status_jadwal = 'Aktif'
-                        INNER JOIN kelas k2 ON k2.id_kelas = ak.id_kelas
-                        WHERE ak.id_siswa = ? AND ak.id_kelas <> ?
-                          AND j2.hari = ? AND j2.jam_mulai < ? AND j2.jam_selesai > ?
-                        LIMIT 1
-                    ");
-                    foreach ($jTargets as $jt) {
-                        $stmtBentrok->execute([(int)$daftar['id_siswa'], $id_kelas_penempatan, $jt['hari'], $jt['jam_selesai'], $jt['jam_mulai']]);
-                        if ($b = $stmtBentrok->fetch(PDO::FETCH_ASSOC)) {
-                            throw new RuntimeException("Jadwal bentrok dengan kelas {$b['nama_kelas']} ({$b['hari']} " . substr($b['jam_mulai'], 0, 5) . "-" . substr($b['jam_selesai'], 0, 5) . ").");
-                        }
-                    }
-                    $updateJadwalId = (int)$jTargets[0]['id_jadwal'];
-                }
-
-                $pdo->prepare("INSERT INTO anggota_kelas (id_kelas, id_siswa, tanggal_gabung) VALUES (?, ?, CURDATE())")
-                    ->execute([$id_kelas_penempatan, (int)$daftar['id_siswa']]);
-            }
-            $updateKelasId = $id_kelas_penempatan;
-            $pesanExtra = " & ditempatkan ke kelas {$kRow['nama_kelas']}";
-        }
-
-        $pdo->prepare("
-            UPDATE pendaftaran
-            SET status_pendaftaran = :sp,
-                status_dokumen = :sd,
-                alasan_penolakan_dokumen = :ap,
-                id_kelas = :ik,
-                id_jadwal = :ij,
-                verified_by = :vb,
-                verified_at = :va
-            WHERE id_pendaftaran = :id
-        ")->execute([
-            ':sp' => $status_pendaftaran,
-            ':sd' => $finalStatusDok,
-            ':ap' => $finalAlasanDok,
-            ':ik' => $updateKelasId,
-            ':ij' => $updateJadwalId,
-            ':vb' => $adminId > 0 ? $adminId : null,
-            ':va' => date('Y-m-d H:i:s'),
-            ':id' => $id_pendaftaran,
-        ]);
-
-        $notifMsg = "Pendaftaran {$daftar['nomor_registrasi']} ({$daftar['nama_paket']}) berstatus {$status_pendaftaran}; dokumen siswa aktif: {$finalStatusDok}.";
-        if ($finalStatusDok === 'Ditolak' && $finalAlasanDok) {
-            $notifMsg .= " Alasan penolakan dokumen: {$finalAlasanDok}";
-        }
-        notify_siswa(
+        $resVer = sync_pendaftaran_verifikasi(
             $pdo,
-            (int)$daftar['id_siswa'],
-            'Pembaruan Verifikasi Pendaftaran',
-            $notifMsg,
-            'pendaftaran',
-            'pendaftaran',
             (int)$id_pendaftaran,
-            'reg_verify_' . $id_pendaftaran . '_' . strtolower($status_pendaftaran) . '_' . date('YmdHi'),
-            'portal_siswa/dashboard_siswa.php?menu=paket'
+            $status_pendaftaran,
+            $status_dokumen,
+            $alasan_penolakan_dokumen,
+            $id_kelas_penempatan ?: null,
+            $adminId
         );
-
-        notify_role_users(
-            $pdo,
-            ['admin', 'superadmin'],
-            'perubahan_data',
-            'Perubahan Status Pendaftaran',
-            "Pendaftaran {$daftar['nomor_registrasi']} ({$daftar['nama_lengkap']}) diperbarui menjadi {$status_pendaftaran}.",
-            'pendaftaran',
-            (int)$id_pendaftaran,
-            'adm_reg_verify_' . $id_pendaftaran . '_' . strtolower($status_pendaftaran) . '_' . date('YmdHi'),
-            'modules/pendaftaran/index.php'
-        );
+        $daftar = $resVer['daftar'];
+        $pesanExtra = $resVer['pesan_extra'];
 
         $pdo->commit();
         reg_redirect('success', "Verifikasi {$daftar['nomor_registrasi']} ({$daftar['nama_lengkap']}) berhasil disimpan{$pesanExtra}.", $backTarget);

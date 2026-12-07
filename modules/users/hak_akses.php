@@ -35,9 +35,9 @@ $level_meta = [
 
     <div class="access-heading">
         <div>
-            <h3>Pengaturan &amp; Informasi Hak Akses (RBAC)</h3>
+            <h3></h3>
             <p>
-                Pembagian kewenangan sistem menggunakan Role-Based Access Control (RBAC) yang ditetapkan secara tetap berdasarkan role pengguna.
+        
             </p>
         </div>
     </div>

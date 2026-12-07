@@ -66,6 +66,24 @@ $tanggal_lahir = trim($_POST['tanggal_lahir'] ?? '');
 $no_hp = trim($_POST['no_hp'] ?? '');
 $no_rumah = trim($_POST['no_rumah'] ?? '');
 
+// Jam sekolah reguler & jeda perjalanan
+$defaultMasukMap  = ['TK' => '08:00:00', 'SD' => '07:00:00', 'SMP' => '07:00:00', 'SMA' => '07:00:00'];
+$defaultPulangMap = ['TK' => '10:30:00', 'SD' => '12:30:00', 'SMP' => '13:30:00', 'SMA' => '15:00:00'];
+$normTimeEdit = function (string $val, string $fallback): string {
+    $val = trim($val);
+    return preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $val) ? (substr($val, 0, 5) . ':00') : $fallback;
+};
+$jenjangKeyEdit = strtoupper($jenjang_siswa);
+$jam_sekolah_mulai  = $normTimeEdit((string)($_POST['jam_sekolah_mulai'] ?? ''), $defaultMasukMap[$jenjangKeyEdit] ?? '07:00:00');
+$jam_pulang_sekolah = $normTimeEdit((string)($_POST['jam_pulang_sekolah'] ?? ''), $defaultPulangMap[$jenjangKeyEdit] ?? '12:30:00');
+$jam_pulang_jumat   = $normTimeEdit((string)($_POST['jam_pulang_jumat'] ?? ''), $jenjangKeyEdit === 'TK' ? '10:30:00' : '11:30:00');
+$sekolah_sabtu      = (isset($_POST['sekolah_sabtu']) && (string)$_POST['sekolah_sabtu'] === '1') ? 1 : 0;
+$jam_pulang_sabtu   = $sekolah_sabtu ? $normTimeEdit((string)($_POST['jam_pulang_sabtu'] ?? ''), '11:30:00') : null;
+$jeda_perjalanan_menit = max(0, min(180, (int)($_POST['jeda_perjalanan_menit'] ?? 30)));
+if ($jam_sekolah_mulai >= $jam_pulang_sekolah) {
+    edit_siswa_redirect('danger', 'Jam pulang sekolah reguler harus lebih besar dari jam masuk sekolah.');
+}
+
 // ========================================
 // DATA ORANG TUA
 // ========================================
@@ -254,23 +272,35 @@ try {
             tempat_lahir = :tempat_lahir,
             tanggal_lahir = :tanggal_lahir,
             no_hp = :no_hp,
-            no_rumah = :no_rumah
+            no_rumah = :no_rumah,
+            jam_sekolah_mulai = :jam_sekolah_mulai,
+            jam_pulang_sekolah = :jam_pulang_sekolah,
+            jam_pulang_jumat = :jam_pulang_jumat,
+            sekolah_sabtu = :sekolah_sabtu,
+            jam_pulang_sabtu = :jam_pulang_sabtu,
+            jeda_perjalanan_menit = :jeda_perjalanan_menit
         WHERE id_siswa = :id_siswa
     ");
 
     $stmt_siswa->execute([
-        ':nama_lengkap' => $nama_lengkap,
-        ':alamat_rumah' => $alamat_rumah,
-        ':jenjang' => $jenjang_siswa,
-        ':kategori_sekolah' => $kategori_sek,
-        ':sekolah_asal' => $sekolah_asal,
-        ':kelas' => $kelas,
-        ':agama' => $agama,
-        ':tempat_lahir' => $tempat_lahir,
-        ':tanggal_lahir' => $tanggal_lahir,
-        ':no_hp' => $no_hp,
-        ':no_rumah' => $no_rumah !== '' ? $no_rumah : null,
-        ':id_siswa' => $id_siswa
+        ':nama_lengkap'          => $nama_lengkap,
+        ':alamat_rumah'          => $alamat_rumah,
+        ':jenjang'               => $jenjang_siswa,
+        ':kategori_sekolah'      => $kategori_sek,
+        ':sekolah_asal'          => $sekolah_asal,
+        ':kelas'                 => $kelas,
+        ':agama'                 => $agama,
+        ':tempat_lahir'          => $tempat_lahir,
+        ':tanggal_lahir'         => $tanggal_lahir,
+        ':no_hp'                 => $no_hp,
+        ':no_rumah'              => $no_rumah !== '' ? $no_rumah : null,
+        ':jam_sekolah_mulai'     => $jam_sekolah_mulai,
+        ':jam_pulang_sekolah'    => $jam_pulang_sekolah,
+        ':jam_pulang_jumat'      => $jam_pulang_jumat,
+        ':sekolah_sabtu'         => $sekolah_sabtu,
+        ':jam_pulang_sabtu'      => $jam_pulang_sabtu,
+        ':jeda_perjalanan_menit' => $jeda_perjalanan_menit,
+        ':id_siswa'              => $id_siswa
     ]);
 
     // Sinkronkan identitas siswa pada akun user portal siswa terkait
@@ -347,7 +377,7 @@ try {
 
     // Periksa pendaftaran terbaru
     $stmt_pendaftaran = $pdo->prepare("
-        SELECT id_pendaftaran, id_paket, id_kelas, id_jadwal
+        SELECT id_pendaftaran, id_paket, id_kelas, id_jadwal, status_pendaftaran
         FROM pendaftaran
         WHERE id_siswa = :id_siswa
         ORDER BY id_pendaftaran DESC
@@ -383,8 +413,9 @@ try {
 
     $jenis_program = derive_program_by_paket($paketRow['nama_paket']);
 
-    $id_kelas_pilih = $pendaftaran ? ($pendaftaran['id_kelas'] ? (int)$pendaftaran['id_kelas'] : null) : null;
-    $id_jadwal_save = $pendaftaran ? ($pendaftaran['id_jadwal'] ? (int)$pendaftaran['id_jadwal'] : null) : null;
+    $isRegDiterima = ($pendaftaran && ($pendaftaran['status_pendaftaran'] ?? '') === 'Diterima');
+    $id_kelas_pilih = $isRegDiterima ? ($pendaftaran['id_kelas'] ? (int)$pendaftaran['id_kelas'] : null) : null;
+    $id_jadwal_save = $isRegDiterima ? ($pendaftaran['id_jadwal'] ? (int)$pendaftaran['id_jadwal'] : null) : null;
     if ($pendaftaran && (int)$pendaftaran['id_paket'] !== $id_paket) {
         $id_kelas_pilih = null;
         $id_jadwal_save = null;
@@ -403,8 +434,10 @@ try {
         ");
         $stmt_j->execute([':id_jadwal' => $id_jadwal_pilih, ':id_paket' => $id_paket]);
         if ($jRow = $stmt_j->fetch(PDO::FETCH_ASSOC)) {
-            $id_kelas_pilih = (int)$jRow['id_kelas'];
-            $id_jadwal_save = (int)$jRow['id_jadwal'];
+            if ($isRegDiterima) {
+                $id_kelas_pilih = (int)$jRow['id_kelas'];
+                $id_jadwal_save = (int)$jRow['id_jadwal'];
+            }
             $pilihan_hari = $jRow['hari'];
             $pilihan_jam = substr((string)$jRow['jam_mulai'], 0, 5);
         }
@@ -442,13 +475,13 @@ try {
         ]);
 
         if ($id_paket_lama !== $id_paket) {
-            // Hanya lepas kelas untuk paket lama jika siswa tidak punya pendaftaran lain pada paket lama tersebut
+            // Hanya lepas kelas untuk paket lama jika siswa tidak punya pendaftaran Diterima lain pada paket lama tersebut
             $stmtOther = $pdo->prepare("
                 SELECT COUNT(*) FROM pendaftaran
                 WHERE id_siswa = :id_siswa
                   AND id_paket = :id_paket_lama
                   AND id_pendaftaran <> :id_pendaftaran
-                  AND status_pendaftaran <> 'Ditolak'
+                  AND status_pendaftaran = 'Diterima'
             ");
             $stmtOther->execute([
                 ':id_siswa'       => $id_siswa,

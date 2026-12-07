@@ -132,14 +132,22 @@ $dashTotalSiswaAkun  = (int)($userStats['siswa_ortu'] ?? 0);
 $daftarJadwalOperasional = [];
 $qJadwalList = dashboardQuery(
     $conn,
-    "SELECT j.id_jadwal, j.kode_jadwal, j.hari, j.jam_mulai, j.jam_selesai,
+    "SELECT j.id_jadwal, j.kode_jadwal, j.hari, j.tanggal, j.jam_mulai, j.jam_selesai,
             k.kode_kelas, k.nama_kelas, t.nama_tutor, r.nama_ruangan,
-            (SELECT COUNT(*) FROM anggota_kelas ak WHERE ak.id_kelas = k.id_kelas) AS jumlah_anggota
-     FROM jadwal j
-     INNER JOIN kelas k ON k.id_kelas = j.id_kelas
+            (SELECT COUNT(*) FROM anggota_kelas ak INNER JOIN siswa s ON s.id_siswa = ak.id_siswa WHERE ak.id_kelas = k.id_kelas AND s.status_siswa = 'Aktif') AS jumlah_anggota
+     FROM kelas k
+     INNER JOIN jadwal j
+         ON j.id_jadwal = (
+             SELECT ja.id_jadwal
+             FROM jadwal ja
+             WHERE ja.id_kelas = k.id_kelas
+               AND ja.status_jadwal = 'Aktif'
+             ORDER BY (ja.tanggal IS NULL) ASC, (ja.tanggal < CURDATE()) ASC, ja.tanggal ASC, ja.id_jadwal ASC
+             LIMIT 1
+         )
      LEFT JOIN tutor t ON t.id_tutor = j.id_tutor
      LEFT JOIN ruangan r ON r.id_ruangan = j.id_ruangan
-     WHERE j.status_jadwal = 'Aktif'
+     WHERE k.status_kelas = 'Aktif'
      ORDER BY FIELD(j.hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'), j.jam_mulai ASC
      LIMIT 8"
 );
