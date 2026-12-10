@@ -8,6 +8,7 @@
 define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/paket_data_helper.php';
 
 require_permission('siswa', 'manage');
 
@@ -393,7 +394,7 @@ try {
 
     // Paket wajib valid dan aktif
     $stmt_paket = $pdo->prepare("
-        SELECT id_paket, nama_paket, harga
+        SELECT id_paket, nama_paket, jenjang, harga
         FROM paket_belajar
         WHERE id_paket = :id_paket
           AND LOWER(status) = 'aktif'
@@ -408,6 +409,13 @@ try {
     if (!$paketRow) {
         throw new RuntimeException(
             'Paket belajar tidak ditemukan atau tidak aktif.'
+        );
+    }
+
+    $jenjangEfektif = normalize_jenjang_pendidikan($jenjang_siswa ?? '');
+    if ($jenjangEfektif === '' || !is_paket_allowed_for_student_jenjang($jenjangEfektif, (string)($paketRow['jenjang'] ?? ''))) {
+        throw new RuntimeException(
+            'Paket belajar (' . $paketRow['nama_paket'] . ' - Jenjang ' . $paketRow['jenjang'] . ') tidak sesuai dengan jenjang pendidikan siswa (' . ($jenjangEfektif ?: 'Belum dipilih') . ').'
         );
     }
 

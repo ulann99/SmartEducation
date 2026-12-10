@@ -946,18 +946,6 @@ require_once $root . '/includes/navbar.php';
     gap: 2px;
     min-width: 0;
 }
-.tutor-code-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 6px;
-    border: 1px solid #e2ece9;
-    border-radius: 5px;
-    background: #f7faf9;
-    color: #61736e;
-    font-size: 9px;
-    font-weight: 700;
-    line-height: 1.25;
-}
 .tutor-table .tutor-name {
     display: block;
     max-width: 100%;
@@ -1232,7 +1220,6 @@ require_once $root . '/includes/navbar.php';
                     <?php foreach ($tutor_list as $t): ?>
                     <?php
                         $kodeTutorDisplay = $t['kode_tutor'] ?: ('T' . str_pad((string)$t['id_tutor'], 3, '0', STR_PAD_LEFT));
-                        $nipTutorDisplay = trim((string)($t['nip'] ?? ''));
                         $statusTutorDisplay = (string)($t['status_tutor'] ?? 'Non-Aktif');
                     ?>
                     <tr>
@@ -1245,21 +1232,11 @@ require_once $root . '/includes/navbar.php';
                                 <div class="tutor-identity-content">
                                     <span class="tutor-code-badge"><?= htmlspecialchars($kodeTutorDisplay, ENT_QUOTES, 'UTF-8'); ?></span>
                                     <strong class="tutor-name"><?= htmlspecialchars($t['nama_tutor'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></strong>
-                                    <span class="tutor-nip">NIP: <?= htmlspecialchars($nipTutorDisplay !== '' ? $nipTutorDisplay : '-', ENT_QUOTES, 'UTF-8'); ?></span>
                                 </div>
                             </div>
                         </td>
                         <td>
                             <span class="tutor-skill"><?= htmlspecialchars($t['keahlian'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></span>
-                            <?php
-                                $hariDisp = trim((string)($t['hari_tersedia'] ?? 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu'));
-                                $hariShort = implode(', ', array_map(fn($h) => substr(trim($h), 0, 3), array_filter(explode(',', $hariDisp))));
-                                $jamMulaiT = substr((string)($t['jam_tersedia_mulai'] ?? '10:00:00'), 0, 5);
-                                $jamSelesaiT = substr((string)($t['jam_tersedia_selesai'] ?? '17:00:00'), 0, 5);
-                            ?>
-                            <div class="text-muted mt-1" style="font-size:10px;line-height:1.3;">
-                                <i class="bi bi-clock me-1 text-success"></i><?= htmlspecialchars($hariShort ?: 'Sen–Sab', ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($jamMulaiT . '–' . $jamSelesaiT, ENT_QUOTES, 'UTF-8'); ?>)
-                            </div>
                         </td>
                         <td class="tutor-contact-cell">
                             <div class="tutor-phone">
@@ -1361,16 +1338,24 @@ require_once $root . '/includes/navbar.php';
                     <div class="row g-3">
 
                         <div class="col-md-6">
-                            <label class="form-label">
-                                NIP / Kode Tutor <span class="text-danger">*</span>
+                            <label class="form-label" for="tambah_nip_tutor">
+                                NIP Tutor <span class="text-danger">*</span>
                             </label>
                             <input
                                 type="text"
+                                id="tambah_nip_tutor"
                                 name="nip"
-                                class="form-control"
+                                class="form-control tutor-nip-input"
+                                inputmode="numeric"
+                                pattern="[0-9]{4,20}"
+                                minlength="4"
                                 maxlength="20"
+                                placeholder="Contoh: 00012345 (4–20 angka)"
+                                autocomplete="off"
                                 required
                             >
+                            <div class="invalid-feedback">NIP Tutor wajib berupa angka (0–9) sepanjang 4–20 digit.</div>
+                            <small class="text-muted d-block mt-1 tutor-nip-hint">Hanya angka 0–9 (4–20 digit). Angka 0 di awal tetap tersimpan.</small>
                         </div>
 
                         <div class="col-md-6">
@@ -1534,15 +1519,23 @@ require_once $root . '/includes/navbar.php';
                     <div class="row g-3">
 
                         <div class="col-md-6">
-                            <label class="form-label">NIP / Kode Tutor *</label>
+                            <label class="form-label" for="edit_nip_tutor_<?= (int)$t['id_tutor']; ?>">NIP Tutor *</label>
                             <input
                                 type="text"
+                                id="edit_nip_tutor_<?= (int)$t['id_tutor']; ?>"
                                 name="nip"
-                                class="form-control"
+                                class="form-control tutor-nip-input"
+                                inputmode="numeric"
+                                pattern="[0-9]{4,20}"
+                                minlength="4"
                                 maxlength="20"
+                                placeholder="Contoh: 00012345 (4–20 angka)"
+                                autocomplete="off"
                                 value="<?= htmlspecialchars($t['nip']); ?>"
                                 required
                             >
+                            <div class="invalid-feedback">NIP Tutor wajib berupa angka (0–9) sepanjang 4–20 digit.</div>
+                            <small class="text-muted d-block mt-1 tutor-nip-hint">Hanya angka 0–9 (4–20 digit). Angka 0 di awal tetap tersimpan.</small>
                         </div>
 
                         <div class="col-md-6">
@@ -1755,5 +1748,91 @@ require_once $root . '/includes/navbar.php';
 
 <?php endforeach; ?>
 <?php endif; ?>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const nipRegex = /^[0-9]{4,20}$/;
+
+    function updateNipValidationState(input, showHintMsg) {
+        const container = input.parentElement;
+        const feedback = container ? container.querySelector('.invalid-feedback') : null;
+        const val = input.value.trim();
+
+        if (showHintMsg) {
+            input.classList.add('is-invalid');
+            if (feedback) {
+                feedback.textContent = showHintMsg;
+                feedback.style.display = 'block';
+            }
+            return false;
+        }
+
+        if (val === '' || !nipRegex.test(val)) {
+            input.classList.add('is-invalid');
+            if (feedback) {
+                feedback.textContent = 'NIP Tutor wajib berupa angka (0–9) sepanjang 4–20 digit.';
+                feedback.style.display = 'block';
+            }
+            return false;
+        }
+
+        input.classList.remove('is-invalid');
+        if (feedback) {
+            feedback.style.display = '';
+        }
+        return true;
+    }
+
+    document.querySelectorAll('.tutor-nip-input').forEach(function (input) {
+        input.addEventListener('keydown', function (e) {
+            if (e.ctrlKey || e.metaKey || e.altKey) {
+                return;
+            }
+            const allowedKeys = [
+                'Backspace', 'Delete', 'Tab', 'Escape', 'Enter',
+                'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+                'Home', 'End'
+            ];
+            if (allowedKeys.includes(e.key)) {
+                return;
+            }
+            if (!/^[0-9]$/.test(e.key)) {
+                e.preventDefault();
+                updateNipValidationState(input, 'NIP hanya menerima angka (0–9). Huruf, spasi, dan simbol tidak diperbolehkan.');
+            }
+        });
+
+        input.addEventListener('input', function () {
+            const raw = this.value;
+            const cleaned = raw.replace(/[^0-9]/g, '').slice(0, 20);
+            if (raw !== cleaned) {
+                this.value = cleaned;
+                updateNipValidationState(this, 'Karakter selain angka (0–9) dihapus otomatis.');
+                return;
+            }
+            if (cleaned.length > 0 && cleaned.length < 4) {
+                updateNipValidationState(this, 'NIP Tutor minimal 4 digit angka (saat ini ' + cleaned.length + ' digit).');
+            } else if (cleaned.length >= 4) {
+                updateNipValidationState(this, '');
+            } else {
+                this.classList.remove('is-invalid');
+                const fb = this.parentElement ? this.parentElement.querySelector('.invalid-feedback') : null;
+                if (fb) fb.style.display = '';
+            }
+        });
+
+        const form = input.closest('form');
+        if (form) {
+            form.addEventListener('submit', function (e) {
+                input.value = input.value.replace(/[^0-9]/g, '').slice(0, 20);
+                if (!updateNipValidationState(input, '')) {
+                    e.preventDefault();
+                    input.focus();
+                }
+            });
+        }
+    });
+});
+</script>
 
 <?php require_once $root . '/includes/footer.php'; ?>

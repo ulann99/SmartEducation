@@ -9,6 +9,7 @@ if (!defined('BASEPATH')) {
 }
 
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/paket_data_helper.php';
 
 require_permission('siswa', 'manage');
 
@@ -288,16 +289,19 @@ try {
     $paket = $stmt_paket->fetch(PDO::FETCH_ASSOC);
 
     if (!$paket) {
-        throw new Exception(
+        throw new RuntimeException(
             'Paket belajar tidak ditemukan atau tidak aktif.'
         );
     }
 
-    if ($jenjang_siswa === '' && in_array($paket['jenjang'] ?? '', ['TK', 'SD', 'SMP', 'SMA'], true)) {
-        $jenjang_siswa = $paket['jenjang'];
-    }
     if ($jenjang_siswa === '') {
-        $jenjang_siswa = 'SD';
+        throw new RuntimeException('Silakan pilih jenjang pendidikan siswa (TK, SD, SMP, atau SMA).');
+    }
+
+    if (!is_paket_allowed_for_student_jenjang($jenjang_siswa, (string)($paket['jenjang'] ?? ''))) {
+        throw new RuntimeException(
+            'Paket belajar (' . $paket['nama_paket'] . ' - Jenjang ' . $paket['jenjang'] . ') tidak sesuai dengan jenjang pendidikan siswa (' . $jenjang_siswa . ').'
+        );
     }
 
     $jenis_program = derive_program_by_paket($paket['nama_paket']);

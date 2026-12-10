@@ -73,6 +73,12 @@ if (
     exit;
 }
 
+if (!preg_match('/^[0-9]{4,20}$/', $nip)) {
+    set_flash('danger', 'Format NIP Tutor tidak valid. NIP hanya boleh berisi angka (0–9) sepanjang 4 hingga 20 digit.');
+    header('Location: ' . base_url('modules/tutor/index.php'));
+    exit;
+}
+
 if (
     mb_strlen($nip) > 20 ||
     mb_strlen($nama) > 100 ||

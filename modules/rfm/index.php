@@ -11,6 +11,7 @@ error_reporting(E_ALL);
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 
 require_permission('rfm', 'monitor');
 
@@ -21,7 +22,23 @@ if (empty($_SESSION['csrf_rfm'])) {
 $current_page = 'rfm';
 $page_title = 'Analisis RFM & Segmentasi Siswa';
 
+$periode_valid = [
+    'Semua Waktu',
+    '3 Bulan Terakhir',
+    '6 Bulan Terakhir',
+    '1 Tahun Terakhir'
+];
 $periode = trim($_GET['periode'] ?? 'Semua Waktu');
+if (!in_array($periode, $periode_valid, true)) {
+    $periode = 'Semua Waktu';
+}
+
+$filter_segmen = trim($_GET['segmen'] ?? '');
+$allowed_filter_segmen = ['Pembayar Rutin', 'Perlu Pengingat', 'Berisiko'];
+if (!in_array($filter_segmen, $allowed_filter_segmen, true)) {
+    $filter_segmen = '';
+}
+$search_siswa = trim($_GET['search'] ?? '');
 $req_page_rfm = (int)($_GET['page'] ?? 1);
 $per_page_rfm = 10;
 
@@ -58,12 +75,54 @@ $segment_colors = [
    MENGAMBIL DATA RFM DAN TAGIHAN
 ===================================================== */
 
+$whereRfm = " WHERE r.periode_analisis = :periode ";
+$rfmQueryParams = [':periode' => $periode];
+
+if ($filter_segmen !== '') {
+    if ($filter_segmen === 'Pembayar Rutin') {
+        $whereRfm .= " AND r.segmentasi IN ('Pembayar Rutin', 'Champions', 'Loyal Students') ";
+    } elseif ($filter_segmen === 'Perlu Pengingat') {
+        $whereRfm .= " AND r.segmentasi IN ('Perlu Pengingat', 'Potential Loyalists', 'Promising', 'Recent Customers') ";
+    } elseif ($filter_segmen === 'Berisiko') {
+        $whereRfm .= " AND r.segmentasi IN ('Berisiko', 'At Risk', 'Hibernating') ";
+    }
+}
+
+if ($search_siswa !== '') {
+    $whereRfm .= " AND (s.nama_lengkap LIKE :search_nama OR s.kode_siswa LIKE :search_kode) ";
+    $kwRfm = '%' . $search_siswa . '%';
+    $rfmQueryParams[':search_nama'] = $kwRfm;
+    $rfmQueryParams[':search_kode'] = $kwRfm;
+}
+
+$sqlCountRfm = "
+    SELECT COUNT(*)
+    FROM analisis_rfm r
+    INNER JOIN siswa s ON r.id_siswa = s.id_siswa
+    {$whereRfm}
+";
+$stmtCountRfm = $pdo->prepare($sqlCountRfm);
+$stmtCountRfm->execute($rfmQueryParams);
+$total_filtered_rfm = (int)$stmtCountRfm->fetchColumn();
+
 $sql = "
     SELECT
         r.*,
         s.kode_siswa,
         s.nama_lengkap AS nama_siswa,
+        s.jenjang AS jenjang_siswa,
+        s.no_hp AS no_hp_siswa,
+        s.status_siswa,
+        ot.nama_ayah,
+        ot.nama_ibu,
+        ot.no_hp_ayah,
+        ot.no_hp_ibu,
+        pd.id_pendaftaran AS id_pendaftaran_terakhir,
+        pd.id_paket AS id_paket_terakhir,
+        pd.status_pendaftaran AS status_pendaftaran_terakhir,
         paket.nama_paket,
+        paket.jenjang AS jenjang_paket,
+        paket.harga AS harga_paket,
         COALESCE(tagihan.jumlah_belum_lunas, 0) AS jumlah_belum_lunas,
         COALESCE(tagihan.total_belum_lunas, 0) AS total_belum_lunas
 
@@ -71,6 +130,9 @@ $sql = "
 
     INNER JOIN siswa s
         ON r.id_siswa = s.id_siswa
+
+    LEFT JOIN orang_tua ot
+        ON ot.id_siswa = s.id_siswa
 
     LEFT JOIN (
         SELECT
@@ -101,7 +163,7 @@ $sql = "
     ) tagihan
         ON tagihan.id_siswa = r.id_siswa
 
-    WHERE r.periode_analisis = :periode
+    {$whereRfm}
 
     ORDER BY
         r.total_rfm_score DESC,
@@ -114,15 +176,28 @@ $stmtStatsRfm->execute([':periode' => $periode]);
 $rfm_stats_all = $stmtStatsRfm->fetchAll(PDO::FETCH_ASSOC);
 
 $total_siswa = count($rfm_stats_all);
-$pg_rfm = paginate_params($total_siswa, $per_page_rfm, $req_page_rfm);
+$pg_rfm = paginate_params($total_filtered_rfm, $per_page_rfm, $req_page_rfm);
 
 $stmt = $pdo->prepare($sql);
-$stmt->bindValue(':periode', $periode);
+foreach ($rfmQueryParams as $kRfm => $vRfm) {
+    $stmt->bindValue($kRfm, $vRfm);
+}
 $stmt->bindValue(':lim', $pg_rfm['per_page'], PDO::PARAM_INT);
 $stmt->bindValue(':off', $pg_rfm['offset'], PDO::PARAM_INT);
 $stmt->execute();
 
 $rfm_data = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+$pageStudentIds = array_map(fn($r) => (int)$r['id_siswa'], $rfm_data);
+$actionsByStudent = rfm_get_student_actions_map($pdo, $pageStudentIds);
+$evaluationsByStudent = rfm_get_student_evaluations_map($pdo, $pageStudentIds, $actionsByStudent);
+
+$paketOpsiRfm = $pdo->query("
+    SELECT id_paket, nama_paket, jenjang, harga
+    FROM paket_belajar
+    WHERE LOWER(status) = 'aktif'
+    ORDER BY FIELD(jenjang, 'TK', 'SD', 'SMP', 'SMA', 'Semua'), nama_paket ASC
+")->fetchAll(PDO::FETCH_ASSOC);
 
 /* =====================================================
    STATISTIK DAN GRAFIK
@@ -493,22 +568,72 @@ $daftar_periode = [
 }
 
 #modalPanduanRFM .modal-content,
-#modalKonfirmasiPengingat .modal-content {
+#modalKonfirmasiPengingat .modal-content,
+#modalPenawaranPerpanjangan .modal-content,
+#modalTindakLanjutBerisiko .modal-content,
+#modalRiwayatTindakan .modal-content {
     overflow: hidden;
     border: 0;
     border-radius: 14px;
 }
 
 #modalPanduanRFM .modal-header,
-#modalKonfirmasiPengingat .modal-header {
+#modalKonfirmasiPengingat .modal-header,
+#modalPenawaranPerpanjangan .modal-header,
+#modalTindakLanjutBerisiko .modal-header,
+#modalRiwayatTindakan .modal-header {
     background: #e8fdff;
     border-bottom: 1px solid #e3efeb;
 }
 
 #modalPanduanRFM .modal-title,
-#modalKonfirmasiPengingat .modal-title {
+#modalKonfirmasiPengingat .modal-title,
+#modalPenawaranPerpanjangan .modal-title,
+#modalTindakLanjutBerisiko .modal-title,
+#modalRiwayatTindakan .modal-title {
     color: #173d32;
     font-weight: 700;
+}
+
+.rfm-eval-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 175px;
+}
+
+.rfm-eval-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.3;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.rfm-timeline-item {
+    border: 1px solid #e3efeb;
+    border-radius: 11px;
+    padding: 13px 15px;
+    background: #fbfefd;
+}
+
+.rfm-timeline-item + .rfm-timeline-item {
+    margin-top: 10px;
+}
+
+.rfm-filter-inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 12px 18px;
+    border-bottom: 1px solid #edf2ef;
+    background: #fbfefd;
 }
 
 #modalPanduanRFM .modal-body,
@@ -921,10 +1046,37 @@ $chart_values = array_values($segment_counts);
             </div>
 
             <span class="badge text-bg-light">
-                <?= number_format($total_siswa) ?> Siswa
+                <?= number_format($total_filtered_rfm) ?> Siswa
             </span>
 
         </div>
+
+        <form method="GET" action="<?= base_url('modules/rfm/index.php') ?>" class="rfm-filter-inline">
+            <input type="hidden" name="periode" value="<?= htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') ?>">
+            <div style="flex:1 1 220px; min-width:180px;">
+                <input type="text"
+                       name="search"
+                       class="form-control form-control-sm"
+                       placeholder="Cari nama atau kode siswa..."
+                       value="<?= htmlspecialchars($search_siswa, ENT_QUOTES, 'UTF-8') ?>">
+            </div>
+            <div style="flex:0 1 200px; min-width:160px;">
+                <select name="segmen" class="form-select form-select-sm">
+                    <option value="">Semua Segmentasi</option>
+                    <option value="Pembayar Rutin" <?= $filter_segmen === 'Pembayar Rutin' ? 'selected' : '' ?>>Pembayar Rutin</option>
+                    <option value="Perlu Pengingat" <?= $filter_segmen === 'Perlu Pengingat' ? 'selected' : '' ?>>Perlu Pengingat</option>
+                    <option value="Berisiko" <?= $filter_segmen === 'Berisiko' ? 'selected' : '' ?>>Berisiko</option>
+                </select>
+            </div>
+            <button type="submit" class="rfm-btn rfm-btn-primary rfm-btn-small">
+                <i class="bi bi-search"></i> Saring
+            </button>
+            <?php if ($filter_segmen !== '' || $search_siswa !== ''): ?>
+                <a href="<?= base_url('modules/rfm/index.php?periode=' . urlencode($periode)) ?>" class="rfm-btn rfm-btn-secondary rfm-btn-small">
+                    Reset
+                </a>
+            <?php endif; ?>
+        </form>
 
         <div class="rfm-card-body">
 
@@ -942,6 +1094,7 @@ $chart_values = array_values($segment_counts);
                             <th>Monetary</th>
                             <th>Total Skor</th>
                             <th>Segmentasi</th>
+                            <th>Status &amp; Evaluasi</th>
                             <th>Aksi</th>
                         </tr>
                     </thead>
@@ -951,7 +1104,7 @@ $chart_values = array_values($segment_counts);
                     <?php if (empty($rfm_data)): ?>
 
                         <tr>
-                            <td colspan="9" class="rfm-empty">
+                            <td colspan="10" class="rfm-empty">
 
                                 <div class="rfm-empty-icon">
                                     <i class="bi bi-inbox"></i>
@@ -960,7 +1113,7 @@ $chart_values = array_values($segment_counts);
                                 <h6>Belum Ada Data Analisis RFM</h6>
 
                                 <p>
-                                    Silakan lakukan perhitungan RFM terlebih dahulu.
+                                    Silakan lakukan perhitungan RFM terlebih dahulu atau ubah filter pencarian.
                                 </p>
 
                             </td>
@@ -968,11 +1121,15 @@ $chart_values = array_values($segment_counts);
 
                     <?php else: ?>
 
-                        <?php $no = $pg_rfm['start_item']; ?>
+                        <?php
+                        $no = $pg_rfm['start_item'];
+                        $rfmClientPayload = [];
+                        ?>
 
                         <?php foreach ($rfm_data as $row): ?>
 
                             <?php
+                            $sid = (int)$row['id_siswa'];
                             $nama_segment = $segment_mapping[$row['segmentasi']]
                                 ?? $row['segmentasi'];
 
@@ -981,6 +1138,61 @@ $chart_values = array_values($segment_counts);
 
                             $jumlah_belum_lunas = (int) $row['jumlah_belum_lunas'];
                             $total_belum_lunas = (float) $row['total_belum_lunas'];
+
+                            $actionsList = $actionsByStudent[$sid] ?? [];
+                            $eval = $evaluationsByStudent[$sid] ?? [];
+                            $latestAction = $eval['latest_action'] ?? null;
+                            $totalActions = (int)($eval['total_actions'] ?? 0);
+
+                            $isSegRutin = in_array($nama_segment, ['Pembayar Rutin', 'Pembayar Unggulan', 'Siswa Loyal'], true);
+                            $isSegPengingat = in_array($nama_segment, ['Perlu Pengingat', 'Berpotensi Loyal', 'Berpotensi Berkembang', 'Siswa Baru Aktif'], true);
+                            $isSegBerisiko = in_array($nama_segment, ['Berisiko', 'Tidak Aktif'], true);
+
+                            $rfmClientPayload[$sid] = [
+                                'id_siswa'          => $sid,
+                                'kode_siswa'        => $row['kode_siswa'] ?: ('S' . str_pad((string)$sid, 3, '0', STR_PAD_LEFT)),
+                                'nama_siswa'        => $row['nama_siswa'],
+                                'jenjang_siswa'     => $row['jenjang_siswa'] ?? '-',
+                                'no_hp_siswa'       => $row['no_hp_siswa'] ?? '-',
+                                'nama_ayah'         => $row['nama_ayah'] ?? '-',
+                                'no_hp_ayah'        => $row['no_hp_ayah'] ?? '-',
+                                'nama_ibu'          => $row['nama_ibu'] ?? '-',
+                                'no_hp_ibu'         => $row['no_hp_ibu'] ?? '-',
+                                'id_paket_terakhir' => $row['id_paket_terakhir'] ? (int)$row['id_paket_terakhir'] : null,
+                                'nama_paket'        => $row['nama_paket'] ?? '-',
+                                'jenjang_paket'     => $row['jenjang_paket'] ?? '-',
+                                'harga_paket'       => $row['harga_paket'] !== null ? format_rupiah($row['harga_paket']) : '-',
+                                'segmentasi'        => $nama_segment,
+                                'jumlah_tagihan'    => $jumlah_belum_lunas,
+                                'total_tagihan'     => format_rupiah($total_belum_lunas),
+                                'evaluation'        => [
+                                    'total_actions'          => $totalActions,
+                                    'has_paid_after_action'  => !empty($eval['has_paid_after_action']),
+                                    'bayar_kembali_count'    => (int)($eval['bayar_kembali_count'] ?? 0),
+                                    'bayar_kembali_total'    => format_rupiah($eval['bayar_kembali_total'] ?? 0),
+                                    'bayar_kembali_tanggal'  => !empty($eval['bayar_kembali_terakhir']['tanggal_bayar']) ? format_tanggal($eval['bayar_kembali_terakhir']['tanggal_bayar']) : null,
+                                    'status_kelanjutan'      => $eval['status_kelanjutan'] ?? '-',
+                                    'badge_kelanjutan'       => $eval['badge_kelanjutan'] ?? 'secondary',
+                                    'detail_kelanjutan'      => $eval['detail_kelanjutan'] ?? '-',
+                                ],
+                                'actions' => array_map(function ($a) {
+                                    return [
+                                        'id_tindak_lanjut'   => (int)$a['id_tindak_lanjut'],
+                                        'kategori_tindakan'  => $a['kategori_tindakan'],
+                                        'segmen'             => $a['segmen_saat_tindakan'],
+                                        'periode_analisis'   => $a['periode_analisis'],
+                                        'tanggal_tindakan'   => format_tanggal($a['tanggal_tindakan']),
+                                        'jenis_tindakan'     => $a['jenis_tindakan'],
+                                        'status_tindakan'    => $a['status_tindakan'],
+                                        'hasil_komunikasi'   => $a['hasil_komunikasi'] ?? '-',
+                                        'catatan'            => $a['catatan'] ?? '',
+                                        'nama_admin'         => $a['nama_admin'] ?? 'Admin',
+                                        'nama_paket_terkait' => $a['nama_paket_terkait'] ?? '',
+                                        'jumlah_tagihan'     => (int)$a['jumlah_tagihan_saat_itu'],
+                                        'total_nominal'      => (float)$a['total_nominal_saat_itu'] > 0 ? format_rupiah($a['total_nominal_saat_itu']) : '',
+                                    ];
+                                }, $actionsList),
+                            ];
                             ?>
 
                             <tr>
@@ -993,12 +1205,18 @@ $chart_values = array_values($segment_counts);
                                     </div>
 
                                     <div class="student-nis">
-                                        ID Siswa: <?= htmlspecialchars($row['kode_siswa'] ?: ('S' . str_pad((string)$row['id_siswa'], 3, '0', STR_PAD_LEFT)), ENT_QUOTES, 'UTF-8') ?>
+                                        ID: <?= htmlspecialchars($row['kode_siswa'] ?: ('S' . str_pad((string)$sid, 3, '0', STR_PAD_LEFT)), ENT_QUOTES, 'UTF-8') ?>
+                                        <?php if (!empty($row['jenjang_siswa'])): ?>
+                                            &bull; <?= htmlspecialchars($row['jenjang_siswa'], ENT_QUOTES, 'UTF-8') ?>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
 
                                 <td>
-                                    <?= htmlspecialchars($row['nama_paket'] ?? '-') ?>
+                                    <div class="fw-semibold"><?= htmlspecialchars($row['nama_paket'] ?? '-') ?></div>
+                                    <?php if (!empty($row['harga_paket'])): ?>
+                                        <small class="text-muted"><?= format_rupiah($row['harga_paket']) ?>/bln</small>
+                                    <?php endif; ?>
                                 </td>
 
                                 <td class="text-center">
@@ -1053,7 +1271,61 @@ $chart_values = array_values($segment_counts);
                                 </td>
 
                                 <td>
-                                    <div class="d-flex flex-column align-items-center gap-2">
+                                    <div class="rfm-eval-stack">
+                                        <?php if ($latestAction): ?>
+                                            <?php
+                                            $stAct = $latestAction['status_tindakan'];
+                                            $stBg = '#e8f8f5'; $stColor = '#1d7165';
+                                            if ($stAct === 'Belum Selesai' || $stAct === 'Menunda') {
+                                                $stBg = '#fff3cd'; $stColor = '#946c00';
+                                            } elseif ($stAct === 'Tidak Melanjutkan') {
+                                                $stBg = '#fde8ea'; $stColor = '#b02a37';
+                                            } elseif ($stAct === 'Selesai' || $stAct === 'Melanjutkan') {
+                                                $stBg = '#e3f8ed'; $stColor = '#157347';
+                                            }
+                                            ?>
+                                            <span class="rfm-eval-pill" style="background:<?= $stBg ?>;color:<?= $stColor ?>;">
+                                                <i class="bi bi-check2-circle"></i>
+                                                <?= htmlspecialchars($stAct, ENT_QUOTES, 'UTF-8') ?> (<?= $totalActions ?>)
+                                            </span>
+                                            <?php if (!empty($eval['has_paid_after_action'])): ?>
+                                                <span class="rfm-eval-pill" style="background:#e3f8ed;color:#157347;">
+                                                    <i class="bi bi-cash-coin"></i>
+                                                    Bayar Kembali (<?= (int)$eval['bayar_kembali_count'] ?>x)
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="rfm-eval-pill" style="background:#f1f5f4;color:#60736f;">
+                                                    <i class="bi bi-clock-history"></i>
+                                                    Belum Bayar Pasca Tindakan
+                                                </span>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <span class="rfm-eval-pill" style="background:#f4f6f5;color:#718078;">
+                                                <i class="bi bi-dash-circle"></i>
+                                                Belum Ada Tindakan
+                                            </span>
+                                        <?php endif; ?>
+
+                                        <?php
+                                        $kelStatus = $eval['status_kelanjutan'] ?? 'Belum Konfirmasi';
+                                        $kelBadge = $eval['badge_kelanjutan'] ?? 'secondary';
+                                        $kelBgMap = [
+                                            'success' => ['#e3f8ed', '#157347'],
+                                            'info'    => ['#e8f8fb', '#1d6e7c'],
+                                            'warning' => ['#fff3cd', '#946c00'],
+                                            'danger'  => ['#fde8ea', '#b02a37'],
+                                        ];
+                                        [$kBg, $kCol] = $kelBgMap[$kelBadge] ?? ['#f1f5f4', '#60736f'];
+                                        ?>
+                                        <span class="rfm-eval-pill" style="background:<?= $kBg ?>;color:<?= $kCol ?>;">
+                                            <i class="bi bi-mortarboard"></i>
+                                            <?= htmlspecialchars($kelStatus, ENT_QUOTES, 'UTF-8') ?>
+                                        </span>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="d-flex flex-column align-items-stretch gap-2">
 
                                         <a href="<?= base_url(
                                             'modules/pembayaran/index.php?tab=riwayat&search='
@@ -1068,31 +1340,67 @@ $chart_values = array_values($segment_counts);
 
                                         </a>
 
-                                        <?php if ($jumlah_belum_lunas > 0): ?>
-                                            <?php if ($can_manage_rfm): ?>
-                                            <!-- TOMBOL MEMBUKA MODAL PENGINGAT -->
-                                            <button type="button"
-                                                    class="rfm-btn rfm-btn-primary rfm-btn-small"
-                                                    data-bs-toggle="modal"
-                                                    data-bs-target="#modalKonfirmasiPengingat"
-                                                    data-id-siswa="<?= (int) $row['id_siswa'] ?>"
-                                                    data-nama-siswa="<?= htmlspecialchars($row['nama_siswa'], ENT_QUOTES, 'UTF-8') ?>"
-                                                    data-jumlah-tagihan="<?= $jumlah_belum_lunas ?>"
-                                                    data-total-tagihan="<?= htmlspecialchars(format_rupiah($total_belum_lunas), ENT_QUOTES, 'UTF-8') ?>"
-                                                    data-periode="<?= htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') ?>">
+                                        <?php if ($can_manage_rfm): ?>
+                                            <?php if ($isSegRutin): ?>
+                                                <button type="button"
+                                                        class="rfm-btn rfm-btn-primary rfm-btn-small btn-rfm-penawaran"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#modalPenawaranPerpanjangan"
+                                                        data-id-siswa="<?= $sid ?>">
+                                                    <i class="bi bi-gift"></i>
+                                                    <?= !empty($eval['sudah_ditawarkan']) ? 'Catat Penawaran Lagi' : 'Tawarkan Perpanjangan' ?>
+                                                </button>
+                                            <?php elseif ($isSegPengingat): ?>
+                                                <?php if ($jumlah_belum_lunas > 0): ?>
+                                                    <button type="button"
+                                                            class="rfm-btn rfm-btn-primary rfm-btn-small"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#modalKonfirmasiPengingat"
+                                                            data-id-siswa="<?= $sid ?>"
+                                                            data-nama-siswa="<?= htmlspecialchars($row['nama_siswa'], ENT_QUOTES, 'UTF-8') ?>"
+                                                            data-jumlah-tagihan="<?= $jumlah_belum_lunas ?>"
+                                                            data-total-tagihan="<?= htmlspecialchars(format_rupiah($total_belum_lunas), ENT_QUOTES, 'UTF-8') ?>"
+                                                            data-periode="<?= htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') ?>">
 
-                                                <i class="bi bi-bell"></i>
-                                                Kirim Pengingat
+                                                        <i class="bi bi-bell"></i>
+                                                        Kirim Pengingat
 
-                                            </button>
+                                                    </button>
+                                                    <small class="text-warning text-center">
+                                                        <?= $jumlah_belum_lunas ?> tagihan ·
+                                                        <?= format_rupiah($total_belum_lunas) ?>
+                                                    </small>
+                                                <?php else: ?>
+                                                    <small class="text-muted text-center">
+                                                        Tidak ada tagihan belum lunas
+                                                    </small>
+                                                <?php endif; ?>
+                                            <?php elseif ($isSegBerisiko): ?>
+                                                <button type="button"
+                                                        class="rfm-btn rfm-btn-primary rfm-btn-small btn-rfm-berisiko"
+                                                        style="background:#d97706;border-color:#d97706;"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#modalTindakLanjutBerisiko"
+                                                        data-id-siswa="<?= $sid ?>">
+                                                    <i class="bi bi-telephone-outbound"></i>
+                                                    Catat Tindak Lanjut
+                                                </button>
+                                                <?php if ($jumlah_belum_lunas > 0): ?>
+                                                    <small class="text-danger text-center">
+                                                        <?= $jumlah_belum_lunas ?> tagihan · <?= format_rupiah($total_belum_lunas) ?>
+                                                    </small>
+                                                <?php endif; ?>
                                             <?php endif; ?>
-
-                                            <small class="text-warning">
-                                                <?= $jumlah_belum_lunas ?> tagihan ·
-                                                <?= format_rupiah($total_belum_lunas) ?>
-                                            </small>
-
                                         <?php endif; ?>
+
+                                        <button type="button"
+                                                class="rfm-btn rfm-btn-secondary rfm-btn-small btn-rfm-riwayat"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#modalRiwayatTindakan"
+                                                data-id-siswa="<?= $sid ?>">
+                                            <i class="bi bi-clock-history"></i>
+                                            Riwayat (<?= $totalActions ?>)
+                                        </button>
 
                                     </div>
                                 </td>
@@ -1111,7 +1419,7 @@ $chart_values = array_values($segment_counts);
 
             <?php if ($pg_rfm['total_rows'] > 0): ?>
                 <div class="p-3 border-top bg-white">
-                    <?= render_pagination($pg_rfm['total_rows'], $pg_rfm['per_page'], $pg_rfm['current'], ['periode' => $periode]); ?>
+                    <?= render_pagination($pg_rfm['total_rows'], $pg_rfm['per_page'], $pg_rfm['current'], array_filter(['periode' => $periode, 'segmen' => $filter_segmen, 'search' => $search_siswa], fn($v) => $v !== '')); ?>
                 </div>
             <?php endif; ?>
 
@@ -1326,8 +1634,9 @@ $chart_values = array_values($segment_counts);
 
                     <i class="bi bi-info-circle me-1"></i>
 
-                    Pengingat akan disimpan sebagai notifikasi internal
-                    pada akun Siswa/Orang Tua.
+                    Pengingat akan disimpan dan dikirim sebagai notifikasi internal
+                    pada akun Siswa/Orang Tua di sistem Smart Education
+                    dan otomatis tercatat ke riwayat tindakan Admin.
 
                 </div>
 
@@ -1383,52 +1692,461 @@ $chart_values = array_values($segment_counts);
 
 
 <!-- =========================================
-     JAVASCRIPT MODAL PENGINGAT
+     MODAL PENAWARAN PERPANJANGAN (PEMBAYAR RUTIN)
+========================================= -->
+
+<div class="modal fade" id="modalPenawaranPerpanjangan" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <form action="<?= base_url('modules/rfm/simpan_tindakan.php') ?>" method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_rfm'], ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="aksi" value="simpan_penawaran">
+                <input type="hidden" name="id_siswa" id="penawaranIdSiswa" value="">
+                <input type="hidden" name="periode" value="<?= htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="filter_segmen" value="<?= htmlspecialchars($filter_segmen, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="search_siswa" value="<?= htmlspecialchars($search_siswa, ENT_QUOTES, 'UTF-8') ?>">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-gift me-2 text-success"></i>
+                        Penawaran Perpanjangan Paket (Pembayar Rutin)
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div class="p-3 rounded mb-3" style="background:#f3faf7;border:1px solid #d9ebe5;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="small text-muted">Siswa</div>
+                                <strong id="penawaranNamaSiswa" class="fs-6">-</strong>
+                                <div class="small text-muted" id="penawaranKontakSiswa">-</div>
+                            </div>
+                            <div class="text-md-end">
+                                <div class="small text-muted">Paket Belajar Saat Ini</div>
+                                <strong id="penawaranPaketSaatIni" style="color:#287f73;">-</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="penawaranRiwayatSingkatWrap" class="mb-3 d-none">
+                        <label class="form-label small fw-bold text-muted mb-1">Riwayat Penawaran Sebelumnya</label>
+                        <div id="penawaranRiwayatSingkatList" class="p-2 rounded border bg-light small" style="max-height:140px;overflow-y:auto;"></div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="penawaranTanggal">Tanggal Penawaran *</label>
+                            <input type="date" name="tanggal_tindakan" id="penawaranTanggal" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="penawaranJenis">Jenis Penawaran *</label>
+                            <select name="jenis_tindakan" id="penawaranJenis" class="form-select" required>
+                                <option value="Perpanjangan Paket Saat Ini">Perpanjangan Paket Saat Ini</option>
+                                <option value="Upgrade Paket Belajar">Upgrade Paket Belajar</option>
+                                <option value="Penawaran Paket Tambahan">Penawaran Paket Tambahan</option>
+                                <option value="Penawaran Program Privat">Penawaran Program Privat</option>
+                                <option value="Apresiasi & Diskon Loyalitas">Apresiasi &amp; Diskon Loyalitas</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="penawaranStatus">Status Penawaran *</label>
+                            <select name="status_tindakan" id="penawaranStatus" class="form-select" required>
+                                <option value="Ditawarkan">Ditawarkan</option>
+                                <option value="Berminat">Berminat</option>
+                                <option value="Melanjutkan">Disetujui / Melanjutkan</option>
+                                <option value="Menunda">Menunda</option>
+                                <option value="Tidak Melanjutkan">Tidak Melanjutkan</option>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="penawaranPaketId">Paket Belajar yang Ditawarkan</label>
+                            <select name="id_paket_terkait" id="penawaranPaketId" class="form-select">
+                                <option value="">-- Gunakan Paket Siswa Saat Ini / Umum --</option>
+                                <?php foreach ($paketOpsiRfm as $pkR): ?>
+                                    <option value="<?= (int)$pkR['id_paket'] ?>">
+                                        <?= htmlspecialchars($pkR['nama_paket'] . ' - Jenjang ' . $pkR['jenjang'] . ' (' . format_rupiah($pkR['harga']) . ')', ENT_QUOTES, 'UTF-8') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="penawaranHasil">Hasil Komunikasi *</label>
+                            <textarea name="hasil_komunikasi" id="penawaranHasil" class="form-control" rows="3" placeholder="Catat respon orang tua/siswa terkait penawaran perpanjangan paket..." required></textarea>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="penawaranCatatan">Catatan Tambahan (Opsional)</label>
+                            <input type="text" name="catatan" id="penawaranCatatan" class="form-control" placeholder="Contoh: Jadwalkan follow up awal bulan depan">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer" style="background:#fafcfb;border-top:1px solid #edf2ef;">
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="rfm-btn rfm-btn-primary">
+                        <i class="bi bi-save"></i> Simpan Penawaran
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- =========================================
+     MODAL TINDAK LANJUT SISWA BERISIKO
+========================================= -->
+
+<div class="modal fade" id="modalTindakLanjutBerisiko" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <form action="<?= base_url('modules/rfm/simpan_tindakan.php') ?>" method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_rfm'], ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="aksi" value="simpan_berisiko">
+                <input type="hidden" name="id_siswa" id="berisikoIdSiswa" value="">
+                <input type="hidden" name="periode" value="<?= htmlspecialchars($periode, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="filter_segmen" value="<?= htmlspecialchars($filter_segmen, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="search_siswa" value="<?= htmlspecialchars($search_siswa, ENT_QUOTES, 'UTF-8') ?>">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-exclamation-triangle me-2 text-warning"></i>
+                        Tindak Lanjut Siswa Berisiko
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div class="p-3 rounded mb-3" style="background:#fff9ee;border:1px solid #f5deb3;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="small text-muted">Siswa &amp; Kontak Orang Tua</div>
+                                <strong id="berisikoNamaSiswa" class="fs-6">-</strong>
+                                <div class="small text-muted" id="berisikoKontakOrtu">-</div>
+                            </div>
+                            <div class="text-md-end">
+                                <div class="small text-muted">Paket &amp; Tagihan</div>
+                                <strong id="berisikoInfoPaket">-</strong>
+                                <div class="small text-danger" id="berisikoInfoTagihan">-</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="berisikoTanggal">Tanggal Tindakan *</label>
+                            <input type="date" name="tanggal_tindakan" id="berisikoTanggal" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="berisikoStatus">Status Tindak Lanjut *</label>
+                            <select name="status_tindakan" id="berisikoStatus" class="form-select" required>
+                                <option value="Belum Selesai">Belum Selesai</option>
+                                <option value="Selesai">Selesai</option>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small">Tindakan yang Dilakukan *</label>
+                            <div class="row g-2">
+                                <?php foreach ([
+                                    'Menghubungi Orang Tua',
+                                    'Menanyakan Kendala Pembayaran',
+                                    'Mengonfirmasi Kelanjutan Belajar',
+                                    'Menawarkan Pilihan Paket'
+                                ] as $idxAct => $actLabel): ?>
+                                    <div class="col-md-6">
+                                        <label class="d-flex align-items-center gap-2 p-2 border rounded bg-light small" style="cursor:pointer;">
+                                            <input type="checkbox" class="form-check-input mt-0 berisiko-act-check" name="tindakan_dilakukan[]" value="<?= htmlspecialchars($actLabel, ENT_QUOTES, 'UTF-8') ?>" <?= $idxAct === 0 ? 'checked' : '' ?>>
+                                            <span><?= htmlspecialchars($actLabel, ENT_QUOTES, 'UTF-8') ?></span>
+                                        </label>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="berisikoPaketId">Pilihan Paket Alternatif yang Ditawarkan (Opsional)</label>
+                            <select name="id_paket_terkait" id="berisikoPaketId" class="form-select">
+                                <option value="">-- Tidak menawarkan perubahan paket --</option>
+                                <?php foreach ($paketOpsiRfm as $pkR): ?>
+                                    <option value="<?= (int)$pkR['id_paket'] ?>">
+                                        <?= htmlspecialchars($pkR['nama_paket'] . ' - Jenjang ' . $pkR['jenjang'] . ' (' . format_rupiah($pkR['harga']) . ')', ENT_QUOTES, 'UTF-8') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="berisikoHasil">Hasil Tindak Lanjut *</label>
+                            <textarea name="hasil_komunikasi" id="berisikoHasil" class="form-control" rows="3" placeholder="Jelaskan kendala pembayaran, hasil konfirmasi kelanjutan belajar, dan respon orang tua..." required></textarea>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="berisikoCatatan">Catatan Admin (Opsional)</label>
+                            <input type="text" name="catatan" id="berisikoCatatan" class="form-control" placeholder="Catatan rencana lanjutan jika masih Belum Selesai">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer" style="background:#fafcfb;border-top:1px solid #edf2ef;">
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="rfm-btn rfm-btn-primary">
+                        <i class="bi bi-save"></i> Simpan Tindak Lanjut
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<!-- =========================================
+     MODAL RIWAYAT TINDAKAN & EVALUASI SISWA
+========================================= -->
+
+<div class="modal fade" id="modalRiwayatTindakan" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-clock-history me-2 text-success"></i>
+                    Riwayat Tindakan &amp; Evaluasi RFM Siswa
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                <div class="p-3 rounded mb-3" style="background:#f3faf7;border:1px solid #d9ebe5;">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <strong id="riwayatNamaSiswa" class="fs-6">-</strong>
+                            <div class="small text-muted" id="riwayatMetaSiswa">-</div>
+                        </div>
+                        <span class="badge text-bg-light border" id="riwayatSegmenBadge">-</span>
+                    </div>
+                    <div class="row g-2 pt-2 border-top small">
+                        <div class="col-md-6">
+                            <span class="text-muted d-block">Evaluasi Pembayaran Pasca Tindakan:</span>
+                            <strong id="riwayatEvalBayar">-</strong>
+                        </div>
+                        <div class="col-md-6">
+                            <span class="text-muted d-block">Status Kelanjutan Paket Belajar:</span>
+                            <strong id="riwayatEvalPaket">-</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="riwayatTindakanContainer"></div>
+            </div>
+
+            <div class="modal-footer" style="background:#fafcfb;border-top:1px solid #edf2ef;">
+                <button type="button" class="rfm-btn rfm-btn-primary" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<!-- =========================================
+     JAVASCRIPT MODAL TINDAKAN & RIWAYAT RFM
 ========================================= -->
 
 <script>
+window.RFM_STUDENT_DATA = <?= json_encode($rfmClientPayload ?? [], JSON_UNESCAPED_UNICODE) ?>;
+window.RFM_CSRF_TOKEN = <?= json_encode($_SESSION['csrf_rfm']) ?>;
+window.RFM_CURRENT_PERIODE = <?= json_encode($periode) ?>;
+window.RFM_FILTER_SEGMEN = <?= json_encode($filter_segmen) ?>;
+window.RFM_SEARCH_SISWA = <?= json_encode($search_siswa) ?>;
+window.RFM_ACTION_URL = <?= json_encode(base_url('modules/rfm/simpan_tindakan.php')) ?>;
+window.RFM_CAN_MANAGE = <?= json_encode((bool)$can_manage_rfm) ?>;
 
 document.addEventListener('DOMContentLoaded', function () {
-
-    const modalPengingat = document.getElementById(
-        'modalKonfirmasiPengingat'
-    );
-
-    if (!modalPengingat) {
-        return;
+    function escapeHtmlRfm(text) {
+        const div = document.createElement('div');
+        div.textContent = text == null ? '' : String(text);
+        return div.innerHTML;
     }
 
-    modalPengingat.addEventListener('show.bs.modal', function (event) {
+    const modalPengingat = document.getElementById('modalKonfirmasiPengingat');
+    if (modalPengingat) {
+        modalPengingat.addEventListener('show.bs.modal', function (event) {
+            const tombol = event.relatedTarget;
+            if (!tombol) return;
 
-        const tombol = event.relatedTarget;
+            document.getElementById('idSiswaPengingat').value = tombol.getAttribute('data-id-siswa') || '';
+            document.getElementById('periodePengingat').value = tombol.getAttribute('data-periode') || '';
+            document.getElementById('namaSiswaPengingat').textContent = tombol.getAttribute('data-nama-siswa') || '-';
+            document.getElementById('jumlahTagihanPengingat').textContent = (tombol.getAttribute('data-jumlah-tagihan') || '0') + ' tagihan';
+            document.getElementById('totalTagihanPengingat').textContent = tombol.getAttribute('data-total-tagihan') || 'Rp 0';
+        });
+    }
 
-        if (!tombol) {
-            return;
+    const modalPenawaran = document.getElementById('modalPenawaranPerpanjangan');
+    if (modalPenawaran) {
+        modalPenawaran.addEventListener('show.bs.modal', function (event) {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const sid = btn.getAttribute('data-id-siswa');
+            const data = (window.RFM_STUDENT_DATA || {})[sid];
+            if (!data) return;
+
+            document.getElementById('penawaranIdSiswa').value = data.id_siswa;
+            document.getElementById('penawaranNamaSiswa').textContent = data.nama_siswa + ' (' + data.kode_siswa + ')';
+            document.getElementById('penawaranKontakSiswa').textContent = 'HP Siswa: ' + data.no_hp_siswa + ' • Ayah: ' + data.no_hp_ayah + ' • Ibu: ' + data.no_hp_ibu;
+            document.getElementById('penawaranPaketSaatIni').textContent = data.nama_paket + ' (' + data.harga_paket + '/bln)';
+            document.getElementById('penawaranPaketId').value = data.id_paket_terakhir ? String(data.id_paket_terakhir) : '';
+            document.getElementById('penawaranHasil').value = '';
+            document.getElementById('penawaranCatatan').value = '';
+
+            const offers = (data.actions || []).filter(function (a) {
+                return a.kategori_tindakan === 'penawaran_perpanjangan';
+            });
+            const wrap = document.getElementById('penawaranRiwayatSingkatWrap');
+            const list = document.getElementById('penawaranRiwayatSingkatList');
+            if (offers.length > 0) {
+                list.innerHTML = offers.map(function (o) {
+                    return '<div class="mb-2 pb-2 border-bottom">' +
+                        '<strong>' + escapeHtmlRfm(o.tanggal_tindakan) + '</strong> &bull; ' +
+                        '<span class="badge text-bg-success">' + escapeHtmlRfm(o.status_tindakan) + '</span> ' +
+                        '<span class="fw-semibold">' + escapeHtmlRfm(o.jenis_tindakan) + '</span>' +
+                        '<div class="text-muted mt-1">' + escapeHtmlRfm(o.hasil_komunikasi) + ' (Admin: ' + escapeHtmlRfm(o.nama_admin) + ')</div>' +
+                    '</div>';
+                }).join('');
+                wrap.classList.remove('d-none');
+            } else {
+                list.innerHTML = '';
+                wrap.classList.add('d-none');
+            }
+        });
+    }
+
+    const modalBerisiko = document.getElementById('modalTindakLanjutBerisiko');
+    if (modalBerisiko) {
+        modalBerisiko.addEventListener('show.bs.modal', function (event) {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const sid = btn.getAttribute('data-id-siswa');
+            const data = (window.RFM_STUDENT_DATA || {})[sid];
+            if (!data) return;
+
+            document.getElementById('berisikoIdSiswa').value = data.id_siswa;
+            document.getElementById('berisikoNamaSiswa').textContent = data.nama_siswa + ' (' + data.kode_siswa + ')';
+            document.getElementById('berisikoKontakOrtu').textContent = 'Ayah: ' + data.nama_ayah + ' (' + data.no_hp_ayah + ') • Ibu: ' + data.nama_ibu + ' (' + data.no_hp_ibu + ')';
+            document.getElementById('berisikoInfoPaket').textContent = data.nama_paket + ' (' + data.jenjang_siswa + ')';
+            document.getElementById('berisikoInfoTagihan').textContent = data.jumlah_tagihan > 0
+                ? (data.jumlah_tagihan + ' tagihan belum lunas · ' + data.total_tagihan)
+                : 'Tidak ada tagihan tertunggak';
+            document.getElementById('berisikoHasil').value = '';
+            document.getElementById('berisikoCatatan').value = '';
+        });
+
+        const formBerisiko = modalBerisiko.querySelector('form');
+        if (formBerisiko) {
+            formBerisiko.addEventListener('submit', function (e) {
+                const checked = formBerisiko.querySelectorAll('.berisiko-act-check:checked');
+                if (checked.length === 0) {
+                    e.preventDefault();
+                    alert('Pilih minimal satu tindakan yang dilakukan.');
+                }
+            });
         }
+    }
 
-        const idSiswa = tombol.getAttribute('data-id-siswa');
-        const namaSiswa = tombol.getAttribute('data-nama-siswa');
-        const jumlahTagihan = tombol.getAttribute('data-jumlah-tagihan');
-        const totalTagihan = tombol.getAttribute('data-total-tagihan');
-        const periode = tombol.getAttribute('data-periode');
+    const modalRiwayat = document.getElementById('modalRiwayatTindakan');
+    if (modalRiwayat) {
+        modalRiwayat.addEventListener('show.bs.modal', function (event) {
+            const btn = event.relatedTarget;
+            if (!btn) return;
+            const sid = btn.getAttribute('data-id-siswa');
+            const data = (window.RFM_STUDENT_DATA || {})[sid];
+            if (!data) return;
 
-        document.getElementById('idSiswaPengingat').value = idSiswa;
+            document.getElementById('riwayatNamaSiswa').textContent = data.nama_siswa + ' (' + data.kode_siswa + ')';
+            document.getElementById('riwayatMetaSiswa').textContent = 'Jenjang ' + data.jenjang_siswa + ' • Paket: ' + data.nama_paket;
+            document.getElementById('riwayatSegmenBadge').textContent = data.segmentasi;
 
-        document.getElementById('periodePengingat').value = periode;
+            const ev = data.evaluation || {};
+            const evalBayarEl = document.getElementById('riwayatEvalBayar');
+            if (ev.has_paid_after_action) {
+                evalBayarEl.innerHTML = '<span class="text-success">Sudah Bayar Kembali (' + escapeHtmlRfm(ev.bayar_kembali_count) + 'x · ' + escapeHtmlRfm(ev.bayar_kembali_total) + ')</span>' +
+                    (ev.bayar_kembali_tanggal ? ' <small class="text-muted d-block">Terakhir: ' + escapeHtmlRfm(ev.bayar_kembali_tanggal) + '</small>' : '');
+            } else if ((data.actions || []).length > 0) {
+                evalBayarEl.innerHTML = '<span class="text-muted">Belum ada pembayaran terverifikasi setelah tindakan</span>';
+            } else {
+                evalBayarEl.innerHTML = '<span class="text-muted">- (Belum ada tindakan)</span>';
+            }
 
-        document.getElementById('namaSiswaPengingat').textContent =
-            namaSiswa;
+            const evalPaketEl = document.getElementById('riwayatEvalPaket');
+            evalPaketEl.innerHTML = '<span>' + escapeHtmlRfm(ev.status_kelanjutan || '-') + '</span>' +
+                '<small class="text-muted d-block">' + escapeHtmlRfm(ev.detail_kelanjutan || '') + '</small>';
 
-        document.getElementById('jumlahTagihanPengingat').textContent =
-            jumlahTagihan + ' tagihan';
+            const container = document.getElementById('riwayatTindakanContainer');
+            const actions = data.actions || [];
+            if (actions.length === 0) {
+                container.innerHTML = '<div class="text-center text-muted py-4"><i class="bi bi-inbox fs-3 d-block mb-2"></i>Belum ada riwayat tindakan Admin untuk siswa ini.</div>';
+                return;
+            }
 
-        document.getElementById('totalTagihanPengingat').textContent =
-            totalTagihan;
+            const katLabelMap = {
+                'penawaran_perpanjangan': 'Penawaran Perpanjangan',
+                'pengingat_pembayaran': 'Pengingat Pembayaran',
+                'tindak_lanjut_berisiko': 'Tindak Lanjut Berisiko'
+            };
 
-    });
+            container.innerHTML = actions.map(function (a) {
+                let statusUpdateHtml = '';
+                if (window.RFM_CAN_MANAGE && (a.kategori_tindakan === 'tindak_lanjut_berisiko' || a.kategori_tindakan === 'penawaran_perpanjangan')) {
+                    const opts = a.kategori_tindakan === 'tindak_lanjut_berisiko'
+                        ? ['Belum Selesai', 'Selesai']
+                        : ['Ditawarkan', 'Berminat', 'Melanjutkan', 'Menunda', 'Tidak Melanjutkan'];
+                    const optionsHtml = opts.map(function (stOpt) {
+                        return '<option value="' + escapeHtmlRfm(stOpt) + '"' + (stOpt === a.status_tindakan ? ' selected' : '') + '>' + escapeHtmlRfm(stOpt) + '</option>';
+                    }).join('');
 
+                    statusUpdateHtml =
+                        '<form action="' + escapeHtmlRfm(window.RFM_ACTION_URL) + '" method="POST" class="mt-2 pt-2 border-top d-flex flex-wrap gap-2 align-items-center">' +
+                            '<input type="hidden" name="csrf_token" value="' + escapeHtmlRfm(window.RFM_CSRF_TOKEN) + '">' +
+                            '<input type="hidden" name="aksi" value="update_status_tindakan">' +
+                            '<input type="hidden" name="id_tindak_lanjut" value="' + escapeHtmlRfm(a.id_tindak_lanjut) + '">' +
+                            '<input type="hidden" name="periode" value="' + escapeHtmlRfm(window.RFM_CURRENT_PERIODE) + '">' +
+                            '<input type="hidden" name="filter_segmen" value="' + escapeHtmlRfm(window.RFM_FILTER_SEGMEN) + '">' +
+                            '<input type="hidden" name="search_siswa" value="' + escapeHtmlRfm(window.RFM_SEARCH_SISWA) + '">' +
+                            '<select name="status_tindakan" class="form-select form-select-sm" style="width:auto;">' + optionsHtml + '</select>' +
+                            '<input type="text" name="hasil_komunikasi" class="form-control form-control-sm" style="flex:1 1 180px;" placeholder="Perbarui hasil tindak lanjut (opsional)...">' +
+                            '<button type="submit" class="btn btn-sm btn-outline-success">Perbarui Status</button>' +
+                        '</form>';
+                }
+
+                return '<div class="rfm-timeline-item">' +
+                    '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">' +
+                        '<div>' +
+                            '<span class="badge text-bg-light border me-1">' + escapeHtmlRfm(katLabelMap[a.kategori_tindakan] || a.kategori_tindakan) + '</span>' +
+                            '<strong>' + escapeHtmlRfm(a.jenis_tindakan) + '</strong>' +
+                        '</div>' +
+                        '<span class="badge ' + (a.status_tindakan === 'Belum Selesai' || a.status_tindakan === 'Menunda' ? 'text-bg-warning' : (a.status_tindakan === 'Tidak Melanjutkan' ? 'text-bg-danger' : 'text-bg-success')) + '">' +
+                            escapeHtmlRfm(a.status_tindakan) +
+                        '</span>' +
+                    '</div>' +
+                    '<div class="small text-muted mb-1">' +
+                        '<i class="bi bi-calendar-event me-1"></i>' + escapeHtmlRfm(a.tanggal_tindakan) +
+                        ' &bull; <i class="bi bi-person-badge me-1"></i>Admin: ' + escapeHtmlRfm(a.nama_admin) +
+                        (a.nama_paket_terkait ? ' &bull; Paket: ' + escapeHtmlRfm(a.nama_paket_terkait) : '') +
+                        (a.jumlah_tagihan > 0 ? ' &bull; Tagihan: ' + escapeHtmlRfm(a.jumlah_tagihan) + ' (' + escapeHtmlRfm(a.total_nominal) + ')' : '') +
+                    '</div>' +
+                    '<div class="small"><strong>Hasil / Pesan:</strong> ' + escapeHtmlRfm(a.hasil_komunikasi) + '</div>' +
+                    (a.catatan ? '<div class="small text-muted mt-1"><strong>Catatan:</strong> ' + escapeHtmlRfm(a.catatan) + '</div>' : '') +
+                    statusUpdateHtml +
+                '</div>';
+            }).join('');
+        });
+    }
 });
-
 </script>
 
 <?php require_once BASEPATH . '/includes/footer.php'; ?>

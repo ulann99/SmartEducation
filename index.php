@@ -446,6 +446,140 @@ function landing_rupiah($angka): string
             }
         }
 
+        /* FAQ SECTION */
+        .faq-section {
+            background: #f8fefd;
+            border-top: 1px solid #e6f4f2;
+        }
+
+        .faq-container {
+            width: min(880px, 100%);
+            margin: 0 auto;
+            display: grid;
+            gap: 14px;
+        }
+
+        .faq-item {
+            background: #ffffff;
+            border: 1px solid #dcefec;
+            border-radius: 18px;
+            overflow: hidden;
+            transition: border-color .22s ease, box-shadow .22s ease;
+        }
+
+        .faq-item.is-open {
+            border-color: #168879;
+            box-shadow: 0 12px 30px rgba(23, 83, 75, 0.08);
+        }
+
+        .faq-question {
+            width: 100%;
+            border: 0;
+            background: transparent;
+            padding: 20px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            text-align: left;
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 800;
+            color: #153d39;
+            cursor: pointer;
+            transition: background .2s ease, color .2s ease;
+        }
+
+        .faq-question:hover {
+            background: #f2fcfb;
+        }
+
+        .faq-question:focus-visible {
+            outline: 3px solid rgba(22, 136, 121, .28);
+            outline-offset: -3px;
+        }
+
+        .faq-question-text {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        .faq-tag {
+            flex: 0 0 auto;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: #e8fdff;
+            border: 1px solid #c3ece6;
+            color: #176d63;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: .02em;
+        }
+
+        .faq-icon {
+            flex: 0 0 32px;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: #effbf9;
+            color: #168879;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            transition: transform .25s ease, background .25s ease, color .25s ease;
+        }
+
+        .faq-item.is-open .faq-icon {
+            background: #168879;
+            color: #ffffff;
+            transform: rotate(180deg);
+        }
+
+        .faq-answer-wrap {
+            display: grid;
+            grid-template-rows: 0fr;
+            transition: grid-template-rows .26s ease;
+        }
+
+        .faq-item.is-open .faq-answer-wrap {
+            grid-template-rows: 1fr;
+        }
+
+        .faq-answer-inner {
+            overflow: hidden;
+        }
+
+        .faq-answer {
+            padding: 0 24px 20px 24px;
+            color: #53615f;
+            font-size: 14px;
+            line-height: 1.8;
+            border-top: 1px solid #eef7f5;
+            padding-top: 14px;
+            margin-top: 0;
+        }
+
+        @media (max-width: 760px) {
+            .faq-question {
+                padding: 16px 18px;
+                font-size: 14px;
+            }
+
+            .faq-question-text {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+            }
+
+            .faq-answer {
+                padding: 12px 18px 18px 18px;
+                font-size: 13px;
+            }
+        }
+
     </style>
     <script src="assets/js/script.js" defer></script>
 </head>
@@ -843,6 +977,99 @@ function landing_rupiah($angka): string
 
     </section>
 
+    <!-- FAQ (PERTANYAAN YANG SERING DIAJUKAN) -->
+    <section class="section faq-section" id="faq" aria-labelledby="faqHeading">
+
+        <div class="section-heading">
+            <span class="section-kicker">FAQ · BANTUAN CALON SISWA &amp; ORANG TUA</span>
+            <h2 id="faqHeading">
+                Pertanyaan yang
+                <span>Sering Diajukan</span>
+            </h2>
+            <p>
+                Temukan jawaban cepat seputar pendaftaran siswa baru, jenjang pendidikan, paket belajar,
+                jadwal les, serta mekanisme pembayaran di Smart Education Parepare.
+            </p>
+        </div>
+
+        <div class="faq-container" id="faqAccordion">
+            <?php
+            $faqItems = [
+                [
+                    'kategori' => 'Pendaftaran',
+                    'tanya'    => 'Bagaimana cara mendaftarkan siswa baru di Smart Education Parepare?',
+                    'jawab'    => 'Calon siswa atau orang tua dapat klik tombol Daftar pada halaman ini, lalu mengisi data akun, data siswa, data orang tua, memilih jenjang pendidikan, memilih paket belajar serta jadwal yang tersedia, dan mengunggah bukti status siswa aktif (format PNG, opsional saat pendaftaran). Setelah formulir dikirim, tim Admin akan memverifikasi pendaftaran dan penempatan kelas.',
+                ],
+                [
+                    'kategori' => 'Jenjang Pendidikan',
+                    'tanya'    => 'Jenjang pendidikan apa saja yang tersedia dan bagaimana kesesuaian paketnya?',
+                    'jawab'    => 'Smart Education Parepare melayani bimbingan belajar untuk jenjang TK, SD, SMP, dan SMA. Saat melakukan pendaftaran, sistem secara otomatis hanya menampilkan paket belajar yang sesuai dengan jenjang pendidikan yang dipilih siswa agar materi belajar dan penempatan kelas tepat sasaran.',
+                ],
+                [
+                    'kategori' => 'Paket Belajar',
+                    'tanya'    => 'Apa perbedaan program Reguler dan Privat pada paket belajar?',
+                    'jawab'    => 'Program Reguler dilaksanakan bersama siswa lain dalam kelompok kelas kecil yang kondusif sesuai kapasitas ruangan, sedangkan Program Privat memberikan pendampingan yang lebih personal sesuai kebutuhan dan tempo belajar masing-masing siswa. Pilihan paket lengkap beserta biaya bulanannya dapat dilihat pada bagian Paket Belajar di atas.',
+                ],
+                [
+                    'kategori' => 'Jadwal Les',
+                    'tanya'    => 'Bagaimana sistem penjadwalan les di Smart Education Parepare?',
+                    'jawab'    => 'Setiap paket belajar terhubung dengan jadwal kelas resmi yang mencakup hari, jam mulai–selesai, tutor pengajar, serta ruangan belajar. Jadwal disusun secara terstruktur agar tidak bentrok dengan jam sekolah siswa, dan siswa yang sudah terdaftar dapat memantau jadwal terbarunya kapan saja melalui Portal Siswa.',
+                ],
+                [
+                    'kategori' => 'Pembayaran',
+                    'tanya'    => 'Bagaimana cara membayar tagihan pendaftaran dan biaya bulanan?',
+                    'jawab'    => 'Pembayaran dapat dilakukan melalui Transfer Bank, QRIS, maupun Tunai di kantor Smart Education Parepare. Untuk pembayaran non-tunai, siswa atau orang tua dapat mengunggah bukti pembayaran melalui menu Tagihan & Pembayaran di Portal Siswa. Setelah diverifikasi oleh Admin, status tagihan otomatis menjadi Lunas dan kwitansi dapat dicetak langsung.',
+                ],
+                [
+                    'kategori' => 'Pembelajaran',
+                    'tanya'    => 'Apakah orang tua dapat memantau tagihan, jadwal, dan status pendaftaran secara online?',
+                    'jawab'    => 'Ya. Akun yang dibuat saat pendaftaran sekaligus berfungsi sebagai akun Portal Siswa & Orang Tua. Melalui portal tersebut, orang tua dan siswa dapat memeriksa jadwal kelas, melihat rincian tagihan, memantau riwayat pembayaran, menerima notifikasi pengingat internal, serta memperbarui profil siswa.',
+                ],
+                [
+                    'kategori' => 'Paket Belajar',
+                    'tanya'    => 'Apakah siswa bisa menambah atau memperpanjang paket belajar setelah terdaftar?',
+                    'jawab'    => 'Bisa. Siswa aktif dapat mengajukan penambahan paket belajar sesuai jenjang pendidikannya melalui Portal Siswa atau berkoordinasi langsung dengan Admin Smart Education Parepare untuk penjadwalan kelas dan penerbitan tagihan baru.',
+                ],
+            ];
+            ?>
+            <?php foreach ($faqItems as $fIdx => $faq): ?>
+                <?php
+                $isFirstFaq = ($fIdx === 0);
+                $faqBtnId = 'faqBtn' . ($fIdx + 1);
+                $faqPanelId = 'faqPanel' . ($fIdx + 1);
+                ?>
+                <article class="faq-item <?= $isFirstFaq ? 'is-open' : ''; ?>">
+                    <button
+                        type="button"
+                        class="faq-question"
+                        id="<?= $faqBtnId; ?>"
+                        aria-expanded="<?= $isFirstFaq ? 'true' : 'false'; ?>"
+                        aria-controls="<?= $faqPanelId; ?>"
+                    >
+                        <span class="faq-question-text">
+                            <span class="faq-tag"><?= landing_e($faq['kategori']); ?></span>
+                            <span><?= landing_e($faq['tanya']); ?></span>
+                        </span>
+                        <span class="faq-icon" aria-hidden="true">
+                            <i class="bi bi-chevron-down"></i>
+                        </span>
+                    </button>
+                    <div
+                        class="faq-answer-wrap"
+                        id="<?= $faqPanelId; ?>"
+                        role="region"
+                        aria-labelledby="<?= $faqBtnId; ?>"
+                    >
+                        <div class="faq-answer-inner">
+                            <p class="faq-answer"><?= landing_e($faq['jawab']); ?></p>
+                        </div>
+                    </div>
+                </article>
+            <?php endforeach; ?>
+        </div>
+
+    </section>
+
 </main>
 
 <!-- FOOTER -->
@@ -956,6 +1183,32 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Kondisi awal: tampilkan semua paket.
     applyProgramFilter("all");
+});
+
+document.addEventListener("DOMContentLoaded", function () {
+    const faqAccordion = document.getElementById("faqAccordion");
+    if (!faqAccordion) return;
+
+    faqAccordion.addEventListener("click", function (event) {
+        const button = event.target.closest(".faq-question");
+        if (!button || !faqAccordion.contains(button)) return;
+
+        const currentItem = button.closest(".faq-item");
+        if (!currentItem) return;
+
+        const willOpen = !currentItem.classList.contains("is-open");
+
+        faqAccordion.querySelectorAll(".faq-item").forEach(function (item) {
+            item.classList.remove("is-open");
+            const btn = item.querySelector(".faq-question");
+            if (btn) btn.setAttribute("aria-expanded", "false");
+        });
+
+        if (willOpen) {
+            currentItem.classList.add("is-open");
+            button.setAttribute("aria-expanded", "true");
+        }
+    });
 });
 </script>
 

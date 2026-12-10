@@ -11,6 +11,36 @@ require_once BASEPATH . '/includes/paket_data_helper.php';
 
 require_permission('siswa', 'monitor');
 
+/* AJAX ENDPOINT: Ambil daftar paket belajar sesuai jenjang pendidikan siswa */
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'paket_by_jenjang') {
+    header('Content-Type: application/json; charset=utf-8');
+    $jenjangReq = normalize_jenjang_pendidikan($_GET['jenjang'] ?? '');
+    if ($jenjangReq === '') {
+        echo json_encode(['success' => false, 'message' => 'Pilih jenjang pendidikan terlebih dahulu.', 'jenjang' => '', 'paket_list' => []]);
+        exit;
+    }
+    try {
+        $rows = get_paket_tersedia_by_jenjang($pdo, $jenjangReq);
+        $items = [];
+        foreach ($rows as $r) {
+            $items[] = [
+                'id_paket'      => (int)$r['id_paket'],
+                'nama_paket'    => (string)$r['nama_paket'],
+                'jenjang'       => (string)$r['jenjang'],
+                'harga'         => (float)$r['harga'],
+                'harga_format'  => format_rupiah($r['harga']),
+                'deskripsi'     => (string)($r['deskripsi'] ?? ''),
+                'jenis_program' => derive_program_by_paket($r['nama_paket']),
+            ];
+        }
+        echo json_encode(['success' => true, 'jenjang' => $jenjangReq, 'paket_list' => $items]);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'Gagal memuat paket belajar dari database.', 'jenjang' => $jenjangReq, 'paket_list' => []]);
+    }
+    exit;
+}
+
 /* AJAX ENDPOINT: Ambil jadwal tersedia berdasarkan paket belajar */
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'jadwal_paket') {
     header('Content-Type: application/json; charset=utf-8');
@@ -2432,6 +2462,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                                         class="dropdown-item btn-tambah-paket-row"
                                                         data-id-siswa="<?= $idSid; ?>"
                                                         data-nama-siswa="<?= siswa_e($kodeS . ' - ' . $s['nama_lengkap']); ?>"
+                                                        data-jenjang="<?= siswa_e($s['jenjang'] ?? ''); ?>"
                                                     >
                                                         <i class="bi bi-journal-plus me-2"></i>Tambah paket belajar
                                                     </button>
@@ -2878,7 +2909,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
                             <div class="col-md-6">
                                 <label class="form-label">Jenjang Pendidikan</label>
-                                <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="edit_kat_<?= $id; ?>" data-target-lain="edit_lain_wrap_<?= $id; ?>" required>
+                                <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="edit_kat_<?= $id; ?>" data-target-lain="edit_lain_wrap_<?= $id; ?>" data-target-paket="edit_<?= $id; ?>_id_paket" required>
                                     <option value="">Pilih Jenjang</option>
                                     <?php foreach (['SD', 'SMP', 'SMA', 'TK'] as $jEdit): ?>
                                         <option value="<?= $jEdit; ?>" <?= (($s['jenjang'] ?? '') === $jEdit) ? 'selected' : ''; ?>><?= $jEdit; ?></option>
@@ -3139,21 +3170,25 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
                             <div class="col-md-6">
                                 <label class="form-label">Paket Belajar</label>
+                                <?php $editJenjangNorm = normalize_jenjang_pendidikan($s['jenjang'] ?? ''); ?>
                                 <select name="id_paket"
+                                        id="edit_<?= $id; ?>_id_paket"
                                         class="form-select siswa-paket-select"
                                         data-mode="edit"
                                         data-initial-paket="<?= (int)($s['id_paket'] ?? 0); ?>"
                                         data-target-prefix="edit_<?= $id; ?>">
-                                    <option value="">Pilih Paket</option>
+                                    <option value=""><?= $editJenjangNorm !== '' ? 'Pilih Paket (' . $editJenjangNorm . ')' : 'Pilih Jenjang Terlebih Dahulu' ?></option>
 
                                     <?php foreach ($paket_list as $pk): ?>
-                                        <option
-                                            value="<?= (int)$pk['id_paket']; ?>"
-                                            <?= ((string)($s['id_paket'] ?? '') === (string)$pk['id_paket']) ? 'selected' : ''; ?>
-                                        >
-                                            <?= siswa_e($pk['nama_paket'] . ' - ' . $pk['jenjang']); ?>
-                                            (<?= format_rupiah($pk['harga']); ?>)
-                                        </option>
+                                        <?php if ($editJenjangNorm !== '' && is_paket_allowed_for_student_jenjang($editJenjangNorm, (string)($pk['jenjang'] ?? ''))): ?>
+                                            <option
+                                                value="<?= (int)$pk['id_paket']; ?>"
+                                                <?= ((string)($s['id_paket'] ?? '') === (string)$pk['id_paket']) ? 'selected' : ''; ?>
+                                            >
+                                                <?= siswa_e($pk['nama_paket'] . ' - ' . $pk['jenjang']); ?>
+                                                (<?= format_rupiah($pk['harga']); ?>)
+                                            </option>
+                                        <?php endif; ?>
                                     <?php endforeach; ?>
 
                                 </select>
@@ -3588,7 +3623,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
                         <div class="col-md-6">
                             <label class="form-label">Jenjang Pendidikan</label>
-                            <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="tambah_kat_sek" data-target-lain="tambah_lain_wrap" required>
+                            <select name="jenjang" class="form-select siswa-jenjang-select" data-target-kat="tambah_kat_sek" data-target-lain="tambah_lain_wrap" data-target-paket="tambah_id_paket" required>
                                 <option value=""> Pilih Jenjang </option>
                                 <?php foreach (['SD', 'SMP', 'SMA', 'TK'] as $jTmb): ?>
                                     <option value="<?= $jTmb; ?>"><?= $jTmb; ?></option>
@@ -3824,22 +3859,18 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                         <div class="col-md-6">
                             <label class="form-label">Paket Belajar</label>
                             <select name="id_paket"
+                                    id="tambah_id_paket"
                                     class="form-select siswa-paket-select"
                                     data-mode="create"
                                     data-initial-paket=""
                                     data-target-prefix="tambah"
+                                    disabled
                                     required>
 
-                                <option value=""> Pilih Paket Belajar </option>
-
-                                <?php foreach ($paket_list as $pk): ?>
-                                    <option value="<?= (int)$pk['id_paket']; ?>">
-                                        <?= siswa_e($pk['nama_paket'] . ' - ' . $pk['jenjang']); ?>
-                                        (<?= format_rupiah($pk['harga']); ?>)
-                                    </option>
-                                <?php endforeach; ?>
+                                <option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>
 
                             </select>
+                            <small class="text-muted" id="tambah_paket_note">Paket belajar otomatis menyesuaikan jenjang pendidikan siswa.</small>
                         </div>
 
                         <div class="col-md-6">
@@ -4032,10 +4063,73 @@ document.addEventListener('DOMContentLoaded', function () {
         SMP: { masuk: '07:00', pulang: '13:30', jumat: '11:30', sabtu: '0', pulangSabtu: '11:30' },
         SMA: { masuk: '07:00', pulang: '15:00', jumat: '11:30', sabtu: '0', pulangSabtu: '11:30' }
     };
+    function populatePaketSelectByJenjang(selectEl, jenjangVal, selectedPaketId) {
+        if (!selectEl) return;
+        const prefix = selectEl.dataset ? selectEl.dataset.targetPrefix : '';
+        const wrap = prefix ? document.getElementById(prefix + '_jadwal_wrap') : null;
+        const jadwalSelect = prefix ? document.getElementById(prefix + '_id_jadwal') : null;
+        const noteEl = document.getElementById(selectEl.id === 'tambah_id_paket' ? 'tambah_paket_note' : '');
+
+        if (!jenjangVal) {
+            selectEl.innerHTML = '<option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>';
+            selectEl.disabled = true;
+            if (wrap) wrap.classList.add('d-none');
+            if (jadwalSelect) jadwalSelect.innerHTML = '';
+            if (noteEl) noteEl.textContent = 'Paket belajar otomatis menyesuaikan jenjang pendidikan siswa.';
+            return;
+        }
+
+        selectEl.disabled = true;
+        selectEl.innerHTML = '<option value="">Memuat paket jenjang ' + jenjangVal + '...</option>';
+
+        fetch('index.php?ajax=paket_by_jenjang&jenjang=' + encodeURIComponent(jenjangVal), {
+            headers: { 'Accept': 'application/json' }
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            const items = (d && d.success && Array.isArray(d.paket_list)) ? d.paket_list : [];
+            selectEl.innerHTML = '';
+            if (items.length === 0) {
+                const emptyOpt = document.createElement('option');
+                emptyOpt.value = '';
+                emptyOpt.textContent = '-- Paket untuk Jenjang ' + jenjangVal + ' Belum Tersedia --';
+                selectEl.appendChild(emptyOpt);
+                selectEl.disabled = true;
+                if (noteEl) noteEl.textContent = 'Paket belajar untuk jenjang ' + jenjangVal + ' belum tersedia.';
+            } else {
+                const defOpt = document.createElement('option');
+                defOpt.value = '';
+                defOpt.textContent = '-- Pilih Paket Belajar (' + jenjangVal + ') --';
+                selectEl.appendChild(defOpt);
+                items.forEach(function (pk) {
+                    const o = document.createElement('option');
+                    o.value = String(pk.id_paket);
+                    o.textContent = pk.nama_paket + ' - ' + pk.jenjang + ' (' + pk.harga_format + ')';
+                    if (selectedPaketId && String(selectedPaketId) === String(pk.id_paket)) {
+                        o.selected = true;
+                    }
+                    selectEl.appendChild(o);
+                });
+                selectEl.disabled = false;
+                if (noteEl) noteEl.textContent = 'Menampilkan paket khusus jenjang ' + jenjangVal + '.';
+            }
+            if (wrap) wrap.classList.add('d-none');
+            if (jadwalSelect) jadwalSelect.innerHTML = '';
+        })
+        .catch(function () {
+            selectEl.innerHTML = '<option value="">Gagal memuat paket</option>';
+            selectEl.disabled = true;
+        });
+    }
+
     document.querySelectorAll('.siswa-jenjang-select').forEach(function (selJ) {
         selJ.addEventListener('change', function () {
             const targetKat = document.getElementById(this.dataset.targetKat);
             const targetLain = document.getElementById(this.dataset.targetLain);
+            const targetPaket = this.dataset.targetPaket ? document.getElementById(this.dataset.targetPaket) : null;
+            if (targetPaket) {
+                populatePaketSelectByJenjang(targetPaket, this.value, null);
+            }
             if (this.dataset.targetKat === 'tambah_kat_sek' && schoolHoursDefaults[this.value]) {
                 const def = schoolHoursDefaults[this.value];
                 const mEl = document.getElementById('tambah_jam_masuk');
@@ -4217,10 +4311,13 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.btn-tambah-paket-row').forEach(function (btn) {
         btn.addEventListener('click', function () {
             if (!modalTpEl) return;
+            const jenjangSiswa = (this.dataset.jenjang || '').trim();
             if (tpIdSiswa) tpIdSiswa.value = this.dataset.idSiswa || '';
-            if (tpNamaSiswa) tpNamaSiswa.textContent = this.dataset.namaSiswa || '-';
-            if (tpPaket) tpPaket.value = '';
+            if (tpNamaSiswa) tpNamaSiswa.textContent = (this.dataset.namaSiswa || '-') + (jenjangSiswa ? ' (' + jenjangSiswa + ')' : '');
             if (tpJadwal) tpJadwal.innerHTML = '<option value="">Pilih Paket Terlebih Dahulu</option>';
+            if (tpPaket) {
+                populatePaketSelectByJenjang(tpPaket, jenjangSiswa, null);
+            }
             bootstrap.Modal.getOrCreateInstance(modalTpEl).show();
         });
     });
@@ -4274,12 +4371,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     <div class="mb-3">
                         <label class="form-label">Pilih Paket Belajar *</label>
                         <select name="id_paket" id="tp_id_paket" class="form-select" required>
-                            <option value="">-- Pilih Paket Belajar --</option>
-                            <?php foreach ($paket_list as $pk): ?>
-                                <option value="<?= (int)$pk['id_paket']; ?>">
-                                    <?= siswa_e($pk['nama_paket'] . ' - ' . $pk['jenjang'] . ' (' . format_rupiah($pk['harga']) . ')'); ?>
-                                </option>
-                            <?php endforeach; ?>
+                            <option value="">-- Memuat Paket Sesuai Jenjang --</option>
                         </select>
                     </div>
                     <div class="mb-3">

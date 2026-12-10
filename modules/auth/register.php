@@ -13,15 +13,64 @@ if (!defined('BASEPATH')) {
 }
 
 require_once $root . '/config/helper.php';
+require_once $root . '/includes/paket_data_helper.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
+}
+
+/* AJAX ENDPOINT: Ambil daftar paket belajar sesuai jenjang pendidikan siswa */
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'paket_by_jenjang') {
+    header('Content-Type: application/json; charset=utf-8');
+    $jenjangReq = normalize_jenjang_pendidikan($_GET['jenjang'] ?? '');
+    if ($jenjangReq === '') {
+        echo json_encode([
+            'success'    => false,
+            'message'    => 'Pilih jenjang pendidikan siswa terlebih dahulu (TK, SD, SMP, atau SMA).',
+            'jenjang'    => '',
+            'paket_list' => [],
+        ]);
+        exit;
+    }
+
+    try {
+        $rows = get_paket_tersedia_by_jenjang($pdo, $jenjangReq);
+        $items = [];
+        foreach ($rows as $r) {
+            $items[] = [
+                'id_paket'      => (int)$r['id_paket'],
+                'nama_paket'    => (string)$r['nama_paket'],
+                'jenjang'       => (string)$r['jenjang'],
+                'harga'         => (float)$r['harga'],
+                'harga_format'  => format_rupiah($r['harga']),
+                'deskripsi'     => (string)($r['deskripsi'] ?? ''),
+                'jenis_program' => derive_program_by_paket($r['nama_paket']),
+            ];
+        }
+
+        echo json_encode([
+            'success'    => true,
+            'jenjang'    => $jenjangReq,
+            'paket_list' => $items,
+        ]);
+    } catch (Throwable $e) {
+        error_log('AJAX paket_by_jenjang error: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode([
+            'success'    => false,
+            'message'    => 'Gagal mengambil daftar paket belajar dari database.',
+            'jenjang'    => $jenjangReq,
+            'paket_list' => [],
+        ]);
+    }
+    exit;
 }
 
 /* AJAX ENDPOINT: Ambil informasi paket & jadwal tersedia dari database */
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'jadwal_paket') {
     header('Content-Type: application/json; charset=utf-8');
     $id_paket_req = filter_var($_GET['id_paket'] ?? null, FILTER_VALIDATE_INT);
+    $jenjang_req = normalize_jenjang_pendidikan($_GET['jenjang'] ?? '');
 
     if (!$id_paket_req || $id_paket_req <= 0) {
         echo json_encode([
@@ -37,6 +86,14 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'jadwal_paket') {
             echo json_encode([
                 'success' => false,
                 'message' => 'Paket belajar tidak ditemukan atau sudah tidak aktif.'
+            ]);
+            exit;
+        }
+
+        if ($jenjang_req !== '' && !is_paket_allowed_for_student_jenjang($jenjang_req, (string)($result['paket']['jenjang'] ?? ''))) {
+            echo json_encode([
+                'success' => false,
+                'message' => 'Paket belajar tidak sesuai dengan jenjang pendidikan siswa (' . $jenjang_req . ').'
             ]);
             exit;
         }
@@ -65,23 +122,18 @@ if (empty($_SESSION['csrf_register'])) {
 }
 
 $pesan = '';
-$daftar_paket = [];
 $old = $_POST ?? [];
+$selectedJenjangAwal = normalize_jenjang_pendidikan($old['jenjang'] ?? ($_GET['jenjang'] ?? ''));
+$daftar_paket = [];
 
-/* Mengambil paket belajar aktif */
-try {
-    $stmt = $pdo->query("
-        SELECT id_paket, nama_paket, jenjang, harga, deskripsi
-        FROM paket_belajar
-        WHERE LOWER(status) = 'aktif'
-        ORDER BY FIELD(jenjang, 'TK', 'SD', 'SMP', 'SMA', 'Semua'), nama_paket ASC
-    ");
-
-    $daftar_paket = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-} catch (PDOException $e) {
-    error_log($e->getMessage());
-    $pesan = 'Data paket belajar gagal dimuat.';
+/* Mengambil paket belajar aktif hanya sesuai jenjang jika sudah dipilih */
+if ($selectedJenjangAwal !== '') {
+    try {
+        $daftar_paket = get_paket_tersedia_by_jenjang($pdo, $selectedJenjangAwal);
+    } catch (PDOException $e) {
+        error_log($e->getMessage());
+        $pesan = 'Data paket belajar gagal dimuat.';
+    }
 }
 
 /* Proses pendaftaran */
@@ -243,19 +295,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        /* VALIDASI PAKET */
+        /* VALIDASI PAKET & KESESUAIAN JENJANG PENDIDIKAN */
         $paket_terpilih = null;
 
         if ($pesan === '') {
-            foreach ($daftar_paket as $paket) {
-                if ((int)$paket['id_paket'] === (int)$id_paket) {
-                    $paket_terpilih = $paket;
-                    break;
-                }
-            }
+            $stmtPaketCheck = $pdo->prepare("
+                SELECT id_paket, nama_paket, jenjang, harga, deskripsi, status
+                FROM paket_belajar
+                WHERE id_paket = :id_paket
+                  AND LOWER(status) = 'aktif'
+                LIMIT 1
+            ");
+            $stmtPaketCheck->execute([':id_paket' => (int)$id_paket]);
+            $paket_terpilih = $stmtPaketCheck->fetch(PDO::FETCH_ASSOC) ?: null;
 
             if (!$paket_terpilih) {
                 $pesan = 'Paket belajar tidak tersedia atau tidak aktif.';
+            } elseif (!is_paket_allowed_for_student_jenjang($jenjang_siswa, (string)($paket_terpilih['jenjang'] ?? ''))) {
+                $pesan = 'Paket belajar yang dipilih (' . $paket_terpilih['nama_paket'] . ' - Jenjang ' . $paket_terpilih['jenjang'] . ') tidak sesuai dengan jenjang pendidikan siswa (' . $jenjang_siswa . ').';
+                $paket_terpilih = null;
             }
         }
 
@@ -318,6 +376,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->beginTransaction();
 
                 /* 0. VALIDASI & KUNCI JADWAL TERPILIH DARI DATABASE */
+                $stmtPaketLock = $pdo->prepare("
+                    SELECT id_paket, nama_paket, jenjang, status
+                    FROM paket_belajar
+                    WHERE id_paket = :id_paket
+                      AND LOWER(status) = 'aktif'
+                    LIMIT 1
+                    FOR UPDATE
+                ");
+                $stmtPaketLock->execute([':id_paket' => $id_paket]);
+                $paketLockRow = $stmtPaketLock->fetch(PDO::FETCH_ASSOC);
+                if (!$paketLockRow || !is_paket_allowed_for_student_jenjang($jenjang_siswa, (string)($paketLockRow['jenjang'] ?? ''))) {
+                    throw new RuntimeException('Paket belajar yang dipilih tidak sesuai dengan jenjang pendidikan siswa (' . $jenjang_siswa . ').');
+                }
+
                 $stmtJadwal = $pdo->prepare("
                     SELECT
                         j.id_jadwal,
@@ -838,6 +910,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             color: var(--se-dark);
         }
 
+        .paket-choice-card {
+            background: #ffffff;
+            border: 2px solid var(--se-border);
+            border-radius: 14px;
+            padding: 14px 16px;
+            cursor: pointer;
+            transition: all .2s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .paket-choice-card:hover {
+            border-color: #54c9b9;
+            background: #f7fffe;
+        }
+
+        .paket-choice-card.selected {
+            border-color: var(--se-accent);
+            background: var(--se-secondary);
+            box-shadow: 0 4px 14px rgba(37, 140, 128, .12);
+        }
+
+        .paket-choice-price {
+            color: #16877c;
+            font-weight: 800;
+            font-size: 15px;
+        }
+
         .btn-register {
             width: 100%;
             min-height: 50px;
@@ -904,8 +1007,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $oldVal = function ($key, $default = '') use ($old) {
     return htmlspecialchars((string)($old[$key] ?? $default), ENT_QUOTES, 'UTF-8');
 };
-$selectedPaketId = (int)($old['id_paket'] ?? 0);
-$selectedJadwalId = (int)($old['id_jadwal'] ?? 0);
+$selectedPaketIdRaw = (int)($old['id_paket'] ?? 0);
+$allowedPaketIds = array_map(fn($p) => (int)$p['id_paket'], $daftar_paket);
+$selectedPaketId = in_array($selectedPaketIdRaw, $allowedPaketIds, true) ? $selectedPaketIdRaw : 0;
+$selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 ?>
 
 <div class="register-container">
@@ -1242,6 +1347,39 @@ $selectedJadwalId = (int)($old['id_jadwal'] ?? 0);
             <div class="row g-3">
 
                 <div class="col-12">
+                    <div id="paketJenjangNotice" class="alert <?= $selectedJenjangAwal === '' ? 'alert-info' : (empty($daftar_paket) ? 'alert-warning' : 'd-none'); ?> d-flex align-items-start gap-2 mb-3">
+                        <i class="bi <?= $selectedJenjangAwal === '' ? 'bi-info-circle-fill' : 'bi-exclamation-triangle-fill'; ?> mt-1"></i>
+                        <div id="paketJenjangNoticeText">
+                            <?php if ($selectedJenjangAwal === ''): ?>
+                                Silakan pilih <strong>Jenjang Pendidikan</strong> pada bagian Data Siswa terlebih dahulu untuk menampilkan paket belajar yang sesuai (TK, SD, SMP, atau SMA).
+                            <?php elseif (empty($daftar_paket)): ?>
+                                Paket belajar untuk jenjang <strong><?= htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') ?></strong> belum tersedia saat ini.
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <div id="paketJenjangCards" class="row g-2 mb-3 <?= empty($daftar_paket) ? 'd-none' : ''; ?>">
+                        <?php foreach ($daftar_paket as $paket): ?>
+                            <?php $progPaket = derive_program_by_paket($paket['nama_paket']); ?>
+                            <div class="col-md-6">
+                                <div class="paket-choice-card <?= ($selectedPaketId === (int)$paket['id_paket']) ? 'selected' : '' ?>"
+                                     data-paket-id="<?= (int)$paket['id_paket'] ?>">
+                                    <div>
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                            <strong class="text-dark"><?= htmlspecialchars($paket['nama_paket'], ENT_QUOTES, 'UTF-8') ?></strong>
+                                            <span class="badge rounded-pill" style="background:#98EDE1;color:#173B38;">Jenjang <?= htmlspecialchars($paket['jenjang'], ENT_QUOTES, 'UTF-8') ?></span>
+                                        </div>
+                                        <p class="small text-muted mb-2"><?= htmlspecialchars($paket['deskripsi'] ?: 'Program bimbingan belajar Smart Education Parepare.', ENT_QUOTES, 'UTF-8') ?></p>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                                        <span class="paket-choice-price"><?= format_rupiah($paket['harga']) ?> <small class="text-muted fw-normal">/ bulan</small></span>
+                                        <span class="small fw-semibold text-success"><?= htmlspecialchars($progPaket, ENT_QUOTES, 'UTF-8') ?></span>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+
                     <label class="form-label" for="id_paket">
                         Pilih Paket Belajar <span class="required">*</span>
                     </label>
@@ -1249,9 +1387,10 @@ $selectedJadwalId = (int)($old['id_jadwal'] ?? 0);
                     <select name="id_paket"
                             id="id_paket"
                             class="form-select"
+                            <?= ($selectedJenjangAwal === '' || empty($daftar_paket)) ? 'disabled' : '' ?>
                             required>
 
-                        <option value="">-- Pilih Paket Belajar --</option>
+                        <option value=""><?= $selectedJenjangAwal === '' ? '-- Pilih Jenjang Pendidikan Terlebih Dahulu --' : (empty($daftar_paket) ? '-- Paket untuk Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ' Belum Tersedia --' : '-- Pilih Paket Belajar (Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ') --') ?></option>
 
                         <?php foreach ($daftar_paket as $paket): ?>
                             <?php $progPaket = derive_program_by_paket($paket['nama_paket']); ?>
@@ -1269,7 +1408,7 @@ $selectedJadwalId = (int)($old['id_jadwal'] ?? 0);
 
                     </select>
                     <small class="text-muted d-block mt-1">
-                        Jenjang, jenis program, dan pilihan jadwal akan disesuaikan secara otomatis dari database berdasarkan paket yang Anda pilih.
+                        Daftar paket belajar hanya menampilkan paket yang sesuai dengan jenjang pendidikan siswa yang dipilih.
                     </small>
                 </div>
 
@@ -1425,7 +1564,11 @@ function togglePassword(id, button) {
 
 document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('formRegisterSiswa');
+    const selJenjang = document.getElementById('reg_jenjang');
     const selectPaket = document.getElementById('id_paket');
+    const paketJenjangNotice = document.getElementById('paketJenjangNotice');
+    const paketJenjangNoticeText = document.getElementById('paketJenjangNoticeText');
+    const paketJenjangCards = document.getElementById('paketJenjangCards');
     const loadingBox = document.getElementById('jadwalLoading');
     const paketInfoSection = document.getElementById('paketInfoSection');
     const jadwalAlertBox = document.getElementById('jadwalAlertBox');
@@ -1590,7 +1733,8 @@ document.addEventListener('DOMContentLoaded', function () {
         loadingBox.classList.remove('d-none');
         btnSubmit.disabled = true;
 
-        fetch('?ajax=jadwal_paket&id_paket=' + encodeURIComponent(paketId), {
+        const jenjangSelected = selJenjang ? selJenjang.value : '';
+        fetch('?ajax=jadwal_paket&id_paket=' + encodeURIComponent(paketId) + '&jenjang=' + encodeURIComponent(jenjangSelected), {
             headers: { 'Accept': 'application/json' }
         })
         .then(function (resp) {
@@ -1617,10 +1761,155 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function syncPaketCardHighlight(paketId) {
+        if (!paketJenjangCards) return;
+        paketJenjangCards.querySelectorAll('.paket-choice-card').forEach(function (card) {
+            card.classList.toggle('selected', String(card.dataset.paketId) === String(paketId));
+        });
+    }
+
+    function showPaketNotice(type, htmlMsg) {
+        if (!paketJenjangNotice || !paketJenjangNoticeText) return;
+        paketJenjangNotice.className = 'alert d-flex align-items-start gap-2 mb-3 ' + (type === 'warning' ? 'alert-warning' : 'alert-info');
+        const icon = paketJenjangNotice.querySelector('i');
+        if (icon) {
+            icon.className = 'bi mt-1 ' + (type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-info-circle-fill');
+        }
+        paketJenjangNoticeText.innerHTML = htmlMsg;
+        paketJenjangNotice.classList.remove('d-none');
+    }
+
+    function renderPaketListForJenjang(jenjangVal, paketItems, preferredPaketId) {
+        previousPaketId = '';
+        resetScheduleState(true);
+
+        if (!jenjangVal) {
+            selectPaket.innerHTML = '<option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>';
+            selectPaket.disabled = true;
+            if (paketJenjangCards) {
+                paketJenjangCards.innerHTML = '';
+                paketJenjangCards.classList.add('d-none');
+            }
+            showPaketNotice('info', 'Silakan pilih <strong>Jenjang Pendidikan</strong> pada bagian Data Siswa terlebih dahulu untuk menampilkan paket belajar yang sesuai (TK, SD, SMP, atau SMA).');
+            btnSubmit.disabled = false;
+            return;
+        }
+
+        if (!Array.isArray(paketItems) || paketItems.length === 0) {
+            selectPaket.innerHTML = '<option value="">-- Paket untuk Jenjang ' + escapeHtml(jenjangVal) + ' Belum Tersedia --</option>';
+            selectPaket.disabled = true;
+            if (paketJenjangCards) {
+                paketJenjangCards.innerHTML = '';
+                paketJenjangCards.classList.add('d-none');
+            }
+            showPaketNotice('warning', 'Paket belajar untuk jenjang <strong>' + escapeHtml(jenjangVal) + '</strong> belum tersedia saat ini.');
+            btnSubmit.disabled = true;
+            return;
+        }
+
+        if (paketJenjangNotice) {
+            paketJenjangNotice.classList.add('d-none');
+        }
+        selectPaket.disabled = false;
+        btnSubmit.disabled = false;
+        selectPaket.innerHTML = '<option value="">-- Pilih Paket Belajar (Jenjang ' + escapeHtml(jenjangVal) + ') --</option>';
+
+        if (paketJenjangCards) {
+            paketJenjangCards.innerHTML = '';
+            paketJenjangCards.classList.remove('d-none');
+        }
+
+        paketItems.forEach(function (pkt) {
+            const opt = document.createElement('option');
+            opt.value = String(pkt.id_paket);
+            opt.dataset.nama = pkt.nama_paket;
+            opt.dataset.jenjang = pkt.jenjang;
+            opt.dataset.program = pkt.jenis_program;
+            opt.dataset.harga = pkt.harga_format;
+            opt.textContent = pkt.nama_paket + ' - Jenjang ' + pkt.jenjang + ' (' + pkt.jenis_program + ' • ' + pkt.harga_format + '/bulan)';
+            if (preferredPaketId && String(preferredPaketId) === String(pkt.id_paket)) {
+                opt.selected = true;
+            }
+            selectPaket.appendChild(opt);
+
+            if (paketJenjangCards) {
+                const col = document.createElement('div');
+                col.className = 'col-md-6';
+
+                const card = document.createElement('div');
+                card.className = 'paket-choice-card' + (preferredPaketId && String(preferredPaketId) === String(pkt.id_paket) ? ' selected' : '');
+                card.dataset.paketId = String(pkt.id_paket);
+                card.innerHTML =
+                    '<div>' +
+                        '<div class="d-flex justify-content-between align-items-start gap-2 mb-1">' +
+                            '<strong class="text-dark">' + escapeHtml(pkt.nama_paket) + '</strong>' +
+                            '<span class="badge rounded-pill" style="background:#98EDE1;color:#173B38;">Jenjang ' + escapeHtml(pkt.jenjang) + '</span>' +
+                        '</div>' +
+                        '<p class="small text-muted mb-2">' + escapeHtml(pkt.deskripsi || 'Program bimbingan belajar Smart Education Parepare.') + '</p>' +
+                    '</div>' +
+                    '<div class="d-flex justify-content-between align-items-center pt-2 border-top">' +
+                        '<span class="paket-choice-price">' + escapeHtml(pkt.harga_format) + ' <small class="text-muted fw-normal">/ bulan</small></span>' +
+                        '<span class="small fw-semibold text-success">' + escapeHtml(pkt.jenis_program) + '</span>' +
+                    '</div>';
+
+                card.addEventListener('click', function () {
+                    if (selectPaket.value !== String(pkt.id_paket)) {
+                        selectPaket.value = String(pkt.id_paket);
+                        selectPaket.dispatchEvent(new Event('change'));
+                    }
+                });
+
+                col.appendChild(card);
+                paketJenjangCards.appendChild(col);
+            }
+        });
+    }
+
+    function loadPaketByJenjang(jenjangVal, preferredPaketId) {
+        if (!jenjangVal) {
+            renderPaketListForJenjang('', [], null);
+            return;
+        }
+        selectPaket.disabled = true;
+        selectPaket.innerHTML = '<option value="">Memuat paket jenjang ' + escapeHtml(jenjangVal) + '...</option>';
+
+        fetch('?ajax=paket_by_jenjang&jenjang=' + encodeURIComponent(jenjangVal), {
+            headers: { 'Accept': 'application/json' }
+        })
+        .then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+        })
+        .then(function (data) {
+            if (!data || !data.success) {
+                renderPaketListForJenjang(jenjangVal, [], null);
+                return;
+            }
+            renderPaketListForJenjang(jenjangVal, data.paket_list || [], preferredPaketId || null);
+        })
+        .catch(function () {
+            renderPaketListForJenjang(jenjangVal, [], null);
+            showPaketNotice('warning', 'Gagal mengambil daftar paket belajar dari database. Silakan coba pilih ulang jenjang pendidikan.');
+        });
+    }
+
+    if (paketJenjangCards) {
+        paketJenjangCards.querySelectorAll('.paket-choice-card').forEach(function (card) {
+            card.addEventListener('click', function () {
+                const pid = card.dataset.paketId || '';
+                if (pid && selectPaket.value !== pid) {
+                    selectPaket.value = pid;
+                    selectPaket.dispatchEvent(new Event('change'));
+                }
+            });
+        });
+    }
+
     selectPaket.addEventListener('change', function () {
         const newPaketId = selectPaket.value;
         if (!newPaketId) {
             previousPaketId = '';
+            syncPaketCardHighlight('');
             loadPaketSchedules('', null);
             return;
         }
@@ -1646,9 +1935,11 @@ document.addEventListener('DOMContentLoaded', function () {
         }).then(function (result) {
             if (result.isConfirmed) {
                 previousPaketId = newPaketId;
+                syncPaketCardHighlight(newPaketId);
                 loadPaketSchedules(newPaketId, null);
             } else {
                 selectPaket.value = previousPaketId;
+                syncPaketCardHighlight(previousPaketId);
             }
         });
     });
@@ -1711,9 +2002,8 @@ document.addEventListener('DOMContentLoaded', function () {
     loadPaketSchedules('<?= $selectedPaketId ?>', <?= $selectedJadwalId > 0 ? $selectedJadwalId : 'null' ?>);
     <?php endif; ?>
 
-    /* Dropdown Dinamis Jenjang -> Asal Sekolah & Opsi Lainnya */
+    /* Dropdown Dinamis Jenjang -> Asal Sekolah & Opsi Lainnya + Daftar Paket Sesuai Jenjang */
     const schoolOptionsMap = <?= json_encode($schoolOptionsMap, JSON_UNESCAPED_UNICODE) ?>;
-    const selJenjang = document.getElementById('reg_jenjang');
     const selKategoriSek = document.getElementById('reg_kategori_sekolah');
     const inpSekolahAsal = document.getElementById('reg_sekolah_asal');
     const wrapLainnya = document.getElementById('wrapAsalSekolahLainnya');
@@ -1752,6 +2042,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (selJenjang) {
         selJenjang.addEventListener('change', function () {
             populateKategoriSekolah('');
+            loadPaketByJenjang(this.value, null);
         });
     }
     if (selKategoriSek) {

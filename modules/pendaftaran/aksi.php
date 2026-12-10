@@ -86,11 +86,16 @@ if ($aksi === 'tambah_pendaftaran') {
     try {
         $pdo->beginTransaction();
 
-        $stmtS = $pdo->prepare("SELECT id_siswa, nama_lengkap, status_siswa FROM siswa WHERE id_siswa = ? LIMIT 1 FOR UPDATE");
+        $stmtS = $pdo->prepare("SELECT id_siswa, nama_lengkap, jenjang, status_siswa FROM siswa WHERE id_siswa = ? LIMIT 1 FOR UPDATE");
         $stmtS->execute([$id_siswa]);
         $siswaRow = $stmtS->fetch(PDO::FETCH_ASSOC);
         if (!$siswaRow) {
             throw new RuntimeException('Data siswa tidak ditemukan.');
+        }
+
+        $jenjangSiswaDb = normalize_jenjang_pendidikan($siswaRow['jenjang'] ?? '');
+        if ($jenjangSiswaDb === '') {
+            throw new RuntimeException('Jenjang pendidikan siswa belum diisi. Lengkapi jenjang siswa terlebih dahulu.');
         }
 
         $stmtP = $pdo->prepare("SELECT id_paket, kode_paket, nama_paket, jenjang, harga FROM paket_belajar WHERE id_paket = ? AND LOWER(status) = 'aktif' LIMIT 1");
@@ -98,6 +103,12 @@ if ($aksi === 'tambah_pendaftaran') {
         $paketRow = $stmtP->fetch(PDO::FETCH_ASSOC);
         if (!$paketRow) {
             throw new RuntimeException('Paket belajar tidak ditemukan atau tidak aktif.');
+        }
+
+        if (!is_paket_allowed_for_student_jenjang($jenjangSiswaDb, (string)($paketRow['jenjang'] ?? ''))) {
+            throw new RuntimeException(
+                'Paket belajar (' . $paketRow['nama_paket'] . ' - Jenjang ' . $paketRow['jenjang'] . ') tidak sesuai dengan jenjang pendidikan siswa (' . $jenjangSiswaDb . ').'
+            );
         }
 
         $id_kelas_pick = null;

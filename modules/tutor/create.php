@@ -70,6 +70,12 @@ if (
     exit;
 }
 
+if (!preg_match('/^[0-9]{4,20}$/', $nip)) {
+    set_flash('danger', 'Format NIP Tutor tidak valid. NIP hanya boleh berisi angka (0–9) sepanjang 4 hingga 20 digit.');
+    header('Location: ' . base_url('modules/tutor/index.php'));
+    exit;
+}
+
 if (
     mb_strlen($nip) > 20 ||
     mb_strlen($nama) > 100 ||
@@ -90,11 +96,11 @@ if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
 try {
     // Cek NIP duplikat
-    $cek = $pdo->prepare("SELECT id_tutor FROM tutor WHERE nip = ?");
+    $cek = $pdo->prepare("SELECT id_tutor FROM tutor WHERE nip = ? LIMIT 1");
     $cek->execute([$nip]);
 
     if ($cek->fetch()) {
-        set_flash('danger', 'NIP atau kode tutor sudah digunakan.');
+        set_flash('danger', 'NIP Tutor sudah terdaftar. Silakan gunakan NIP lain yang unik.');
         header('Location: ' . base_url('modules/tutor/index.php'));
         exit;
     }

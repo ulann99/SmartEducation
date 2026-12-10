@@ -8,6 +8,7 @@
 define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 
 require_permission('rfm', 'manage');
 
@@ -198,8 +199,12 @@ try {
         'melalui sistem Smart Education.';
 
     // ========================================
-    // 8. MENYIMPAN NOTIFIKASI
+    // 8. MENYIMPAN NOTIFIKASI INTERNAL & RIWAYAT PENGINGAT
     // ========================================
+
+    $eventKey = 'rfm_remind_' . $id_siswa . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(2));
+
+    $catatanTambahan = trim((string)($_POST['catatan'] ?? ''));
 
     notify_siswa(
         $pdo,
@@ -209,9 +214,40 @@ try {
         'pengingat_pembayaran',
         'tagihan',
         null,
-        'rfm_remind_' . $id_siswa . '_' . date('YmdHi'),
+        $eventKey,
         'portal_siswa/dashboard_siswa.php?menu=tagihan'
     );
+
+    $stmtNotifId = $pdo->prepare("SELECT id_notifikasi FROM notifikasi WHERE id_siswa = :sid AND event_key = :ek ORDER BY id_notifikasi DESC LIMIT 1");
+    $stmtNotifId->execute([':sid' => (int)$id_siswa, ':ek' => $eventKey]);
+    $idNotifikasiSaved = $stmtNotifId->fetchColumn() ?: null;
+
+    $stmtSeg = $pdo->prepare("SELECT segmentasi FROM analisis_rfm WHERE id_siswa = :sid AND periode_analisis = :periode LIMIT 1");
+    $stmtSeg->execute([':sid' => (int)$id_siswa, ':periode' => $periode]);
+    $segmenSaatIni = $stmtSeg->fetchColumn() ?: 'Perlu Pengingat';
+
+    $stmtRegLast = $pdo->prepare("SELECT id_pendaftaran, id_paket FROM pendaftaran WHERE id_siswa = :sid ORDER BY id_pendaftaran DESC LIMIT 1");
+    $stmtRegLast->execute([':sid' => (int)$id_siswa]);
+    $regLast = $stmtRegLast->fetch(PDO::FETCH_ASSOC) ?: [];
+
+    $adminAktif = current_user();
+    rfm_record_action($pdo, [
+        'id_siswa'                => (int)$id_siswa,
+        'id_admin'                => $adminAktif['id'] ?? null,
+        'id_pendaftaran'          => $regLast['id_pendaftaran'] ?? null,
+        'id_paket_terkait'        => $regLast['id_paket'] ?? null,
+        'periode_analisis'        => $periode,
+        'segmen_saat_tindakan'    => $segmenSaatIni,
+        'kategori_tindakan'       => 'pengingat_pembayaran',
+        'tanggal_tindakan'        => date('Y-m-d H:i:s'),
+        'jenis_tindakan'          => 'Pengingat Pembayaran Internal',
+        'status_tindakan'         => 'Terkirim (Internal)',
+        'hasil_komunikasi'        => $pesan,
+        'catatan'                 => $catatanTambahan,
+        'jumlah_tagihan_saat_itu' => $jumlah_tagihan,
+        'total_nominal_saat_itu'  => $total_tagihan,
+        'id_notifikasi'           => $idNotifikasiSaved ? (int)$idNotifikasiSaved : null,
+    ]);
 
     // ========================================
     // 9. PESAN BERHASIL
@@ -219,7 +255,7 @@ try {
 
     set_flash(
         'success',
-        'Pengingat pembayaran berhasil disimpan untuk siswa ' .
+        'Pengingat pembayaran berhasil disimpan sebagai notifikasi internal pada akun Siswa/Orang Tua dan dicatat ke riwayat tindakan untuk ' .
         $data['nama_lengkap'] .
         '.'
     );
