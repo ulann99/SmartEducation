@@ -1,3 +1,4 @@
+
 <?php
 /**
  * TAMBAH PENGGUNA / ADMINISTRATOR
@@ -18,12 +19,12 @@ $isFromAdmin = ($from === 'administrator');
 if ($isFromAdmin) {
     require_permission('administrator', 'manage');
     $current_page = 'administrator';
-    $page_title   = 'Tambah Administrator';
+    $page_title   = '';
     $back_url     = base_url('modules/users/administrator.php');
 } else {
     require_permission('users', 'manage');
     $current_page = 'users';
-    $page_title   = '';
+    $page_title   = 'Tambah Pengguna';
     $back_url     = base_url('modules/users/index.php');
 }
 
@@ -76,7 +77,7 @@ if ($isPost) {
         $email               = trim((string)($_POST['email'] ?? ''));
         $id_siswa            = null;
 
-        // Validasi role (sesuai ENUM di database: admin, siswa_orang_tua)
+        // Validasi role
         if (!in_array($role, ['admin', 'siswa_orang_tua'], true)) {
             $error = 'Role pengguna tidak valid.';
         } elseif ($username === '' || mb_strlen($username) > 50) {
@@ -216,13 +217,8 @@ require_once $root . '/includes/navbar.php';
 
 <div class="add-user-page">
 
-    <!-- HEADER -->
+    <!-- HEADER: TOMBOL KEMBALI SAJA -->
     <div class="page-heading">
-        <div>
-            <h3><?= htmlspecialchars($page_title, ENT_QUOTES, 'UTF-8'); ?></h3>
-<p></p>
-        </div>
-
         <a href="<?= htmlspecialchars($back_url, ENT_QUOTES, 'UTF-8'); ?>"
            class="btn-back">
             <i class="bi bi-arrow-left"></i>
@@ -418,23 +414,10 @@ require_once $root . '/includes/navbar.php';
 .page-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     margin-bottom: 22px;
     gap: 15px;
     flex-wrap: wrap;
-}
-
-.page-heading h3 {
-    margin: 0 0 6px;
-    color: #000000;
-    font-size: 22px;
-    font-weight: 700;
-}
-
-.page-heading p {
-    margin: 0;
-    color: #5a6c68;
-    font-size: 13px;
 }
 
 .btn-back {
@@ -630,7 +613,7 @@ require_once $root . '/includes/navbar.php';
 
     .page-heading {
         align-items: flex-start;
-        flex-direction: column;
+        justify-content: flex-end;
     }
 
     .form-actions {
@@ -664,24 +647,34 @@ document.addEventListener('DOMContentLoaded', function () {
             target.removeAttribute('readonly');
             if (target.type === 'password') {
                 target.type = 'text';
-                if (icon) { icon.classList.remove('bi-eye'); icon.classList.add('bi-eye-slash'); }
+                if (icon) {
+                    icon.classList.remove('bi-eye');
+                    icon.classList.add('bi-eye-slash');
+                }
             } else {
                 target.type = 'password';
-                if (icon) { icon.classList.remove('bi-eye-slash'); icon.classList.add('bi-eye'); }
+                if (icon) {
+                    icon.classList.remove('bi-eye-slash');
+                    icon.classList.add('bi-eye');
+                }
             }
         });
     });
 
     function checkPasswordMatch() {
         if (!pw || !pwConfirm || !pwFeedback) return true;
+
         const p1 = pw.value;
         const p2 = pwConfirm.value;
+
         if (p2 === '') {
             pwFeedback.classList.add('d-none');
             pwConfirm.setCustomValidity('');
             return true;
         }
+
         pwFeedback.classList.remove('d-none');
+
         if (p1 === p2) {
             pwFeedback.className = 'small mt-1 text-success fw-semibold';
             pwFeedback.innerHTML = '<i class="bi bi-check-circle me-1"></i>Password cocok.';
@@ -705,6 +698,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (pw && pwConfirm && pw.value !== pwConfirm.value) {
                 e.preventDefault();
                 checkPasswordMatch();
+
                 if (typeof Swal !== 'undefined') {
                     Swal.fire({
                         icon: 'error',
@@ -722,6 +716,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (role && studentGroup && studentSelect) {
         function updateStudent() {
             const option = studentSelect.options[studentSelect.selectedIndex];
+
             if (studentSelect.value !== '' && option) {
                 nama.value = option.dataset.nama || '';
             } else if (!<?= $isPost ? 'true' : 'false'; ?>) {
@@ -732,11 +727,14 @@ document.addEventListener('DOMContentLoaded', function () {
         function updateRole() {
             const isStudent = role.value === 'siswa_orang_tua';
             const isAdmin = role.value === 'admin';
+
             studentGroup.style.display = isStudent ? 'block' : 'none';
             studentSelect.required = isStudent;
+
             if (email) {
                 email.required = isAdmin;
             }
+
             if (isStudent && studentSelect.value !== '' && nama.value.trim() === '') {
                 updateStudent();
             }
