@@ -23,7 +23,7 @@ if ($isFromAdmin) {
 } else {
     require_permission('users', 'manage');
     $current_page = 'users';
-    $page_title   = 'Tambah Pengguna';
+    $page_title   = '';
     $back_url     = base_url('modules/users/index.php');
 }
 
