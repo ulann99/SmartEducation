@@ -96,13 +96,12 @@ function landing_rupiah($angka): string
     <link rel="stylesheet" href="assets/css/style.css">
 
     <style>
-        /* Navigasi tetap terlihat saat halaman digulir */
         /* Hilangkan strip hijau tua di atas navbar */
         .top-strip {
             display: none !important;
         }
 
-        /* Navbar lebih ringkas tanpa mengecilkan tulisan */
+        /* Navbar menghilang saat scroll ke bawah dan muncul saat scroll ke atas */
         .site-header {
             position: sticky !important;
             top: 0 !important;
@@ -111,6 +110,11 @@ function landing_rupiah($angka): string
             padding-top: 10px !important;
             padding-bottom: 10px !important;
             min-height: 0 !important;
+            transition: transform 0.3s ease-in-out;
+        }
+
+        .site-header.navbar-hidden {
+            transform: translateY(-100%);
         }
 
         /* Pertahankan ukuran font navigasi */
@@ -1209,6 +1213,29 @@ document.addEventListener("DOMContentLoaded", function () {
             button.setAttribute("aria-expanded", "true");
         }
     });
+});
+</script>
+
+
+<script>
+// Sembunyikan navbar saat scroll ke bawah, tampilkan kembali saat scroll ke atas.
+document.addEventListener("DOMContentLoaded", function () {
+    const navbar = document.getElementById("siteHeader");
+    if (!navbar) return;
+
+    let lastScrollTop = window.scrollY;
+
+    window.addEventListener("scroll", function () {
+        const currentScroll = Math.max(window.scrollY, 0);
+
+        if (currentScroll <= 100 || currentScroll < lastScrollTop) {
+            navbar.classList.remove("navbar-hidden");
+        } else if (currentScroll > lastScrollTop) {
+            navbar.classList.add("navbar-hidden");
+        }
+
+        lastScrollTop = currentScroll;
+    }, { passive: true });
 });
 </script>
 

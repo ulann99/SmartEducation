@@ -46,24 +46,7 @@ $id_siswa = filter_input(
     FILTER_VALIDATE_INT
 );
 
-$periode = trim(
-    $_POST['periode'] ?? 'Semua Waktu'
-);
-
-// ========================================
-// 3. VALIDASI PERIODE
-// ========================================
-
-$periode_valid = [
-    'Semua Waktu',
-    '3 Bulan Terakhir',
-    '6 Bulan Terakhir',
-    '1 Tahun Terakhir'
-];
-
-if (!in_array($periode, $periode_valid, true)) {
-    $periode = 'Semua Waktu';
-}
+$periode = rfm_normalize_period_key($_POST['periode'] ?? 'Semua Waktu');
 
 // ========================================
 // 4. VALIDASI ID SISWA

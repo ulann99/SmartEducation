@@ -29,7 +29,7 @@ require_permission('rfm', 'manage');
 
 
 // ========================================
-// 1. MENENTUKAN PERIODE ANALISIS
+// 1. MENENTUKAN & VALIDASI PERIODE ANALISIS
 // ========================================
 
 $periode = trim(
@@ -37,34 +37,49 @@ $periode = trim(
     $_GET['periode'] ??
     'Semua Waktu'
 );
+$tanggal_awal = trim(
+    $_POST['tanggal_awal'] ??
+    $_GET['tanggal_awal'] ??
+    ''
+);
+$tanggal_akhir = trim(
+    $_POST['tanggal_akhir'] ??
+    $_GET['tanggal_akhir'] ??
+    ''
+);
 
-$periode_valid = [
-    'Semua Waktu',
-    '3 Bulan Terakhir',
-    '6 Bulan Terakhir',
-    '1 Tahun Terakhir'
-];
-
-if (!in_array($periode, $periode_valid, true)) {
-    $periode = 'Semua Waktu';
-}
-
+$redirect_periode = 'Semua Waktu';
 
 // ========================================
 // 2. PROSES PERHITUNGAN RFM
 // ========================================
 
 try {
-    $total_dianalisis = recalculate_rfm($pdo, $periode);
+    $resolved = rfm_resolve_period(
+        $pdo,
+        $periode,
+        $tanggal_awal !== '' ? $tanggal_awal : null,
+        $tanggal_akhir !== '' ? $tanggal_akhir : null
+    );
+    $redirect_periode = $resolved['periode_key'];
+
+    $total_dianalisis = recalculate_rfm(
+        $pdo,
+        $periode,
+        $tanggal_awal !== '' ? $tanggal_awal : null,
+        $tanggal_akhir !== '' ? $tanggal_akhir : null
+    );
 
     set_flash(
         'success',
         'Analisis RFM berhasil diperbarui untuk periode "' .
-        $periode .
-        '". Total siswa dianalisis: ' .
+        $redirect_periode .
+        '" (' . format_tanggal($resolved['start_date']) . ' s/d ' . format_tanggal($resolved['end_date']) . '). Total siswa dianalisis: ' .
         $total_dianalisis
     );
 
+} catch (InvalidArgumentException $e) {
+    set_flash('danger', $e->getMessage());
 } catch (Throwable $e) {
 
     if ($pdo->inTransaction()) {
@@ -87,7 +102,7 @@ header(
     'Location: ' .
     base_url(
         'modules/rfm/index.php?periode=' .
-        urlencode($periode)
+        urlencode($redirect_periode)
     )
 );
 

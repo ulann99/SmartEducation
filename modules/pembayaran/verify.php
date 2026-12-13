@@ -212,7 +212,7 @@ try {
 
     if ($status_pembayaran === 'Berhasil') {
         try {
-            recalculate_rfm($pdo, 'Semua Waktu');
+            rfm_sync_all_periods($pdo);
         } catch (Throwable $rfmEx) {
             error_log('RFM auto-sync after payment verify failed: ' . $rfmEx->getMessage());
         }

@@ -838,7 +838,7 @@ $notif_all_page_items = ($page === 'notifikasi')
 
         html, body {
             max-width: 100%;
-            overflow-x: hidden;
+            overflow-x: clip;
         }
 
         body {
@@ -1416,6 +1416,49 @@ $notif_all_page_items = ($page === 'notifikasi')
                 padding: 12px 14px;
             }
         }
+
+        /* MODAL SCROLLING */
+        .modal {
+            overflow-x: hidden;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
+
+        .modal .modal-dialog {
+            max-height: calc(100vh - 1.5rem);
+            max-height: calc(100dvh - 1.5rem);
+        }
+
+        .modal .modal-content {
+            max-height: 90vh;
+            max-height: 90dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .modal .modal-content > form {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+            max-height: 100%;
+            overflow: hidden;
+        }
+
+        .modal .modal-header,
+        .modal .modal-footer {
+            flex-shrink: 0;
+        }
+
+        .modal .modal-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+        }
     </style>
 </head>
 
@@ -1544,7 +1587,7 @@ $notif_all_page_items = ($page === 'notifikasi')
                         </button>
                     </div>
 
-                    <div id="notifDropdownList" style="max-height:340px;overflow-y:auto;">
+                    <div id="notifDropdownList" style="max-height:min(340px, 60dvh);overflow-y:auto;overscroll-behavior:contain;">
                         <?php if (!empty($daftar_notifikasi_siswa)): ?>
                             <?php foreach ($daftar_notifikasi_siswa as $nf): ?>
                                 <?php
@@ -2113,7 +2156,6 @@ $notif_all_page_items = ($page === 'notifikasi')
                                                 <button type="button"
                                                         class="btn fw-semibold btn-pilih-paket"
                                                         style="background:#98EDE1;color:#000000;border:1px solid #76d8ca;"
-                                                        data-bs-dismiss="modal"
                                                         data-id="<?= $pid ?>"
                                                         data-nama="<?= e_siswa($pk['nama_paket']) ?>"
                                                         data-jenjang="<?= e_siswa($pk['jenjang']) ?>"
@@ -2284,8 +2326,8 @@ $notif_all_page_items = ($page === 'notifikasi')
 
             <div class="content-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
-                    <h1>Jadwal Pembelajaran Saya</h1>
-                    <p>Menampilkan jadwal khusus kelas yang sedang Anda ikuti.</p>
+                    <h1></h1>
+                    <p></p>
                 </div>
                 <form method="GET" action="dashboard_siswa.php" class="d-flex align-items-center gap-2">
                     <input type="hidden" name="menu" value="jadwal">
@@ -2943,11 +2985,22 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function closeSiswaSidebar() {
         if (!sidebar) return;
+        const wasOpen = sidebar.classList.contains('show');
         sidebar.classList.remove('show');
         if (sidebarOverlay) sidebarOverlay.classList.remove('show');
         if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'false');
-        document.body.style.overflow = '';
+        if (wasOpen && !document.querySelector('.modal.show')) {
+            document.body.style.overflow = '';
+        }
     }
+
+    document.addEventListener('hidden.bs.modal', function () {
+        if (!document.querySelector('.modal.show') && (!sidebar || !sidebar.classList.contains('show'))) {
+            document.body.classList.remove('modal-open');
+            document.body.style.overflow = '';
+            document.body.style.paddingRight = '';
+        }
+    });
 
     if (sidebarToggle) {
         sidebarToggle.addEventListener('click', function (e) {
@@ -3053,6 +3106,17 @@ document.addEventListener('DOMContentLoaded', function () {
                     helpJadwal.textContent = 'Belum ada jadwal kelas aktif untuk paket ini. Admin akan menjadwalkan setelah verifikasi.';
                 }
 
+                const parentModalEl = this.closest('.modal');
+                if (parentModalEl && parentModalEl.classList.contains('show')) {
+                    const parentInst = bootstrap.Modal.getInstance(parentModalEl);
+                    if (parentInst) {
+                        parentModalEl.addEventListener('hidden.bs.modal', function () {
+                            pilihModal.show();
+                        }, { once: true });
+                        parentInst.hide();
+                        return;
+                    }
+                }
                 pilihModal.show();
             });
         });

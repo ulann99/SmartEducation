@@ -941,13 +941,20 @@ function jadwal_render_monthly_calendar(int $year, int $month, array $rows, arra
                 if (data.id_jadwal > 0 && data.status_jadwal === 'Aktif') {
                     editBtn.classList.remove('d-none');
                     editBtn.onclick = function () {
+                        var openTargetEditModal = function () {
+                            var targetEditModal = document.getElementById('modalEditJadwal' + data.id_jadwal);
+                            if (targetEditModal) {
+                                bootstrap.Modal.getOrCreateInstance(targetEditModal).show();
+                            } else if (typeof window.openDynamicEditJadwal === 'function') {
+                                window.openDynamicEditJadwal(data);
+                            }
+                        };
                         var inst = bootstrap.Modal.getInstance(modalEl);
-                        if (inst) inst.hide();
-                        var targetEditModal = document.getElementById('modalEditJadwal' + data.id_jadwal);
-                        if (targetEditModal) {
-                            bootstrap.Modal.getOrCreateInstance(targetEditModal).show();
-                        } else if (typeof window.openDynamicEditJadwal === 'function') {
-                            window.openDynamicEditJadwal(data);
+                        if (inst && modalEl.classList.contains('show')) {
+                            modalEl.addEventListener('hidden.bs.modal', openTargetEditModal, { once: true });
+                            inst.hide();
+                        } else {
+                            openTargetEditModal();
                         }
                     };
                 } else {

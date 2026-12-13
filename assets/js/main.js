@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function closeSidebar() {
+        const wasOpen = sidebar.classList.contains('show');
         sidebar.classList.remove('show');
         if (overlay) {
             overlay.classList.remove('show');
@@ -33,8 +34,18 @@ document.addEventListener('DOMContentLoaded', function () {
         if (toggleBtn) {
             toggleBtn.setAttribute('aria-expanded', 'false');
         }
-        document.body.style.overflow = '';
+        if (wasOpen && !document.querySelector('.modal.show')) {
+            document.body.style.overflow = '';
+        }
     }
+
+    document.addEventListener('hidden.bs.modal', function () {
+        if (!document.querySelector('.modal.show') && !sidebar.classList.contains('show')) {
+            document.body.classList.remove('modal-open');
+            document.body.style.overflow = '';
+            document.body.style.paddingRight = '';
+        }
+    });
 
     if (toggleBtn) {
         toggleBtn.addEventListener('click', function (e) {
@@ -81,3 +92,4 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 });
+

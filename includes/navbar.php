@@ -363,8 +363,9 @@ if ($uid_user > 0 && isset($pdo)) {
 }
 
 .notif-scroll-list {
-    max-height: 360px;
+    max-height: min(360px, 60dvh);
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .notif-dropdown-item {

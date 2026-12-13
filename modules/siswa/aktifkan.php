@@ -84,9 +84,9 @@ try {
 
     $pdo->beginTransaction();
 
-    // ------------------------------------
+    // 
     // 1. PERIKSA DATA SISWA
-    // ------------------------------------
+    // 
 
     $stmt_siswa = $pdo->prepare("
         SELECT id_siswa, nama_lengkap, status_siswa
@@ -107,9 +107,9 @@ try {
         );
     }
 
-    // ------------------------------------
+    // 
     // 2. PERIKSA STATUS SISWA
-    // ------------------------------------
+    // 
 
     if ($siswa['status_siswa'] === 'Aktif') {
         throw new Exception(
@@ -117,9 +117,9 @@ try {
         );
     }
 
-    // ------------------------------------
+    // 
     // 3. UBAH STATUS MENJADI AKTIF
-    // ------------------------------------
+    // 
 
     $stmt_update = $pdo->prepare("
         UPDATE siswa
@@ -140,9 +140,9 @@ try {
 
     $nama_siswa = $siswa['nama_lengkap'];
 
-    // ------------------------------------
+    // 
     // 4. SELESAIKAN TRANSAKSI
-    // ------------------------------------
+    // 
 
     $pdo->commit();
 

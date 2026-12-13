@@ -7,6 +7,7 @@
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
+require_once BASEPATH . '/includes/rfm_helper.php';
 
 require_permission('rfm', 'monitor');
 
@@ -14,18 +15,7 @@ require_permission('rfm', 'monitor');
 // 1. VALIDASI PERIODE
 // ========================================
 
-$periode = trim($_GET['periode'] ?? 'Semua Waktu');
-
-$periode_valid = [
-    'Semua Waktu',
-    '3 Bulan Terakhir',
-    '6 Bulan Terakhir',
-    '1 Tahun Terakhir'
-];
-
-if (!in_array($periode, $periode_valid, true)) {
-    $periode = 'Semua Waktu';
-}
+$periode = rfm_normalize_period_key($_GET['periode'] ?? 'Semua Waktu');
 
 // ========================================
 // 2. MENGAMBIL DATA ANALISIS RFM
@@ -741,7 +731,7 @@ $tanggal_cetak = format_tanggal(date('Y-m-d'));
 
                     <td class="text-center">
 
-                        <?php if ($r['recency_days'] === null || (int)$r['recency_days'] >= 999): ?>
+                        <?php if ($r['recency_days'] === null): ?>
 
                             Belum pernah membayar
 

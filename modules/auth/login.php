@@ -714,7 +714,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                 </label>
 
-                <a href="#" onclick="return false;">
+                <a href="lupa_password.php">
                     Lupa Password?
                 </a>
 

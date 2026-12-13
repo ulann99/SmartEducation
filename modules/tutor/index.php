@@ -426,7 +426,8 @@ require_once $root . '/includes/navbar.php';
 }
 
 .tutor-modal .modal-content {
-    max-height: calc(100vh - 30px);
+    max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -439,7 +440,7 @@ require_once $root . '/includes/navbar.php';
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
-    max-height: calc(100vh - 30px);
+    max-height: 100%;
     overflow: hidden;
 }
 

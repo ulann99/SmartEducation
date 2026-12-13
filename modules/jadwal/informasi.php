@@ -405,8 +405,8 @@ require_once BASEPATH . '/includes/navbar.php';
 
     <div class="schedule-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
-            <h2><i class="bi bi-calendar3 text-success me-2"></i>Informasi &amp; Kalender Jadwal Pembelajaran</h2>
-            <p>Tampilan kalender bulanan penuh serta pengelolaan jadwal resmi berbasis database.</p>
+            <h2><i></i></h2>
+            <p></p>
         </div>
         <form method="GET" action="" class="d-flex align-items-center gap-2 flex-wrap">
             <select name="bulan" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">

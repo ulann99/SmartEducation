@@ -28,11 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$periode_valid = ['Semua Waktu', '3 Bulan Terakhir', '6 Bulan Terakhir', '1 Tahun Terakhir'];
-$periode = trim((string)($_POST['periode'] ?? 'Semua Waktu'));
-if (!in_array($periode, $periode_valid, true)) {
-    $periode = 'Semua Waktu';
-}
+$periode = rfm_normalize_period_key($_POST['periode'] ?? 'Semua Waktu');
 
 $extraReturn = [];
 if (!empty($_POST['filter_segmen'])) {

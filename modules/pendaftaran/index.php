@@ -682,7 +682,8 @@ require_once BASEPATH . '/includes/navbar.php';
 
 /* Batasi tinggi modal agar tidak memenuhi halaman */
 .modal[id^="modalDetailSiswa"] .modal-content {
-    max-height: calc(100vh - 40px);
+    max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     border-radius: 15px;
@@ -698,6 +699,8 @@ require_once BASEPATH . '/includes/navbar.php';
 .modal[id^="modalDetailSiswa"] .modal-body {
     padding: 12px 18px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
     flex: 1 1 auto;
 }
 
@@ -1855,7 +1858,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
     max-width: 100% !important;
     margin-left: 0 !important;
     margin-right: 0 !important;
-    overflow: hidden;
+    overflow: visible !important;
 }
 
 .siswa-table-card > .table-responsive {
@@ -2340,6 +2343,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                                 type="button"
                                                 class="btn btn-siswa-action-menu dropdown-toggle"
                                                 data-bs-toggle="dropdown"
+                                                data-bs-popper-config='{"strategy":"fixed"}'
                                                 aria-expanded="false"
                                                 aria-label="Kelola <?= siswa_e($s['nama_lengkap']); ?>"
                                             >
@@ -3982,15 +3986,20 @@ document.addEventListener('DOMContentLoaded', function () {
                 regSel.value = idP;
                 applyVerifRegSelection(idS, idP);
             }
-            if (detailEl) {
-                const inst = bootstrap.Modal.getInstance(detailEl);
-                if (inst) inst.hide();
-            }
-            if (verifEl) {
-                setTimeout(function () {
+            const showVerifModal = function () {
+                if (verifEl) {
                     bootstrap.Modal.getOrCreateInstance(verifEl).show();
-                }, 180);
+                }
+            };
+            if (detailEl && detailEl.classList.contains('show')) {
+                const inst = bootstrap.Modal.getInstance(detailEl);
+                if (inst) {
+                    detailEl.addEventListener('hidden.bs.modal', showVerifModal, { once: true });
+                    inst.hide();
+                    return;
+                }
             }
+            showVerifModal();
         });
     });
 

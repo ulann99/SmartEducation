@@ -726,12 +726,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <style>
         :root {
-            --se-primary: #98EDE1;
-            --se-secondary: #E8FDFF;
-            --se-dark: #173B38;
-            --se-accent: #258c80;
-            --se-accent-hover: #176f65;
-            --se-border: #d5e8e4;
+            se-primary: #98EDE1;
+            se-secondary: #E8FDFF;
+            se-dark: #173B38;
+            se-accent: #258c80;
+            se-accent-hover: #176f65;
+            se-border: #d5e8e4;
         }
 
         * {
@@ -743,7 +743,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             margin: 0;
             padding: 35px 15px;
             font-family: 'Poppins', sans-serif;
-            color: var(--se-dark);
+            color: var(se-dark);
 
             display: flex;
             align-items: center;
@@ -768,14 +768,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .register-header {
-            background: var(--se-primary);
+            background: var(se-primary);
             padding: 25px 35px;
             text-align: center;
         }
 
         .register-header h2 {
             margin: 0;
-            color: var(--se-dark);
+            color: var(se-dark);
             font-size: 27px;
             font-weight: 800;
         }
@@ -806,19 +806,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .form-label {
             font-size: 13px;
             font-weight: 600;
-            color: var(--se-dark);
+            color: var(se-dark);
             margin-bottom: 8px;
         }
 
         .form-control,
         .form-select {
             min-height: 48px;
-            border: 1px solid var(--se-border);
+            border: 1px solid var(se-border);
             border-radius: 12px;
             padding: 11px 14px;
             font-family: 'Poppins', sans-serif;
             font-size: 14px;
-            color: var(--se-dark);
+            color: var(se-dark);
         }
 
         .form-control:focus,
@@ -828,8 +828,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .form-control[readonly] {
-            background-color: var(--se-secondary);
-            color: var(--se-dark);
+            background-color: var(se-secondary);
+            color: var(se-dark);
             font-weight: 600;
             cursor: not-allowed;
         }
@@ -859,11 +859,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .paket-summary-box {
-            background: var(--se-secondary);
+            background: var(se-secondary);
             border: 1px solid #bcece4;
             border-radius: 16px;
             padding: 18px 20px;
-            color: var(--se-dark);
+            color: var(se-dark);
         }
 
         .paket-meta-pill {
@@ -872,7 +872,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             gap: 6px;
             background: #ffffff;
             border: 1px solid #bfeae3;
-            color: var(--se-dark);
+            color: var(se-dark);
             border-radius: 999px;
             padding: 6px 13px;
             font-size: 12px;
@@ -882,12 +882,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .schedule-option-card {
             display: block;
             background: #ffffff;
-            border: 2px solid var(--se-border);
+            border: 2px solid var(se-border);
             border-radius: 14px;
             padding: 14px 16px;
             cursor: pointer;
             transition: all .2s ease;
-            color: var(--se-dark);
+            color: var(se-dark);
         }
 
         .schedule-option-card:hover {
@@ -896,23 +896,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .schedule-option-card.selected {
-            border-color: var(--se-accent);
-            background: var(--se-secondary);
+            border-color: var(se-accent);
+            background: var(se-secondary);
             box-shadow: 0 4px 14px rgba(37, 140, 128, .12);
         }
 
         .schedule-loading-box {
-            background: var(--se-secondary);
+            background: var(se-secondary);
             border: 1px dashed #67cbbd;
             border-radius: 14px;
             padding: 18px;
             text-align: center;
-            color: var(--se-dark);
+            color: var(se-dark);
         }
 
         .paket-choice-card {
             background: #ffffff;
-            border: 2px solid var(--se-border);
+            border: 2px solid var(se-border);
             border-radius: 14px;
             padding: 14px 16px;
             cursor: pointer;
@@ -930,8 +930,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .paket-choice-card.selected {
-            border-color: var(--se-accent);
-            background: var(--se-secondary);
+            border-color: var(se-accent);
+            background: var(se-secondary);
             box-shadow: 0 4px 14px rgba(37, 140, 128, .12);
         }
 
@@ -946,7 +946,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             min-height: 50px;
             border: none;
             border-radius: 12px;
-            background: var(--se-accent);
+            background: var(se-accent);
             color: #fff;
             font-family: 'Poppins', sans-serif;
             font-size: 15px;
@@ -955,7 +955,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .btn-register:hover:not(:disabled) {
-            background: var(--se-accent-hover);
+            background: var(se-accent-hover);
             color: #fff;
         }
 
@@ -1017,7 +1017,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 
     <div class="register-header">
         <h2>Daftar Akun Siswa</h2>
-        <p>Smart Education Parepare &bull; Pendaftaran Terintegrasi Jadwal Otomatis</p>
+        <p>Smart Education Parepare</p>
     </div>
 
     <div class="register-body">
@@ -1039,7 +1039,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                    name="csrf_token"
                    value="<?= htmlspecialchars($_SESSION['csrf_register'], ENT_QUOTES, 'UTF-8') ?>">
 
-            <!-- INFORMASI AKUN -->
+            <! INFORMASI AKUN >
             <h5 class="section-title">
                 <i class="bi bi-person-lock me-2"></i>
                 Informasi Akun
@@ -1117,7 +1117,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 
             </div>
 
-            <!-- DATA SISWA -->
+            <! DATA SISWA >
             <h5 class="section-title">
                 <i class="bi bi-mortarboard me-2"></i>
                 Data Siswa
@@ -1148,7 +1148,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                         Jenjang Pendidikan <span class="required">*</span>
                     </label>
                     <select name="jenjang" id="reg_jenjang" class="form-select" required>
-                        <option value="">-- Pilih Jenjang --</option>
+                        <option value=""> Pilih Jenjang </option>
                         <?php foreach (['SD' => 'SD / Sederajat', 'SMP' => 'SMP / Sederajat', 'SMA' => 'SMA / SMK / Sederajat', 'TK' => 'TK / PAUD'] as $jv => $jl): ?>
                             <option value="<?= $jv ?>" <?= ($oldJenjang === $jv) ? 'selected' : '' ?>><?= $jl ?></option>
                         <?php endforeach; ?>
@@ -1160,7 +1160,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                         Asal Sekolah / Kategori <span class="required">*</span>
                     </label>
                     <select name="kategori_sekolah" id="reg_kategori_sekolah" class="form-select" required>
-                        <option value="">-- Pilih Jenjang Terlebih Dahulu --</option>
+                        <option value="">Pilih Jenjang Terlebih Dahulu</option>
                         <?php
                         $optsForOld = $schoolOptionsMap[$oldJenjang] ?? [];
                         foreach ($optsForOld as $optSek):
@@ -1172,19 +1172,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                     </select>
                 </div>
 
-                <div class="col-md-4">
-                    <label class="form-label">
-                        Nama Sekolah Asal <span class="required">*</span>
-                    </label>
-                    <input type="text"
-                           name="sekolah_asal"
-                           id="reg_sekolah_asal"
-                           class="form-control"
-                           placeholder="Nama lengkap sekolah siswa"
-                           value="<?= $oldVal('sekolah_asal') ?>"
-                           required>
-                </div>
-
+               
                 <div class="col-12 <?= ($oldKategoriSekolah === 'Lainnya') ? '' : 'd-none' ?>" id="wrapAsalSekolahLainnya">
                     <label class="form-label">
                         Sebutkan Nama Sekolah / Kategori Lainnya <span class="required">*</span>
@@ -1256,13 +1244,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                            required>
                 </div>
 
-                <div class="col-md-6">
-                    <label class="form-label">Nomor Rumah</label>
-                    <input type="text"
-                           name="no_rumah"
-                           class="form-control"
-                           value="<?= $oldVal('no_rumah') ?>">
-                </div>
+
 
                 <div class="col-12">
                     <label class="form-label">
@@ -1275,7 +1257,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 
             </div>
 
-            <!-- DATA ORANG TUA -->
+            <! DATA ORANG TUA >
             <h5 class="section-title">
                 <i class="bi bi-people me-2"></i>
                 Data Orang Tua / Wali
@@ -1338,7 +1320,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 
             </div>
 
-            <!-- INFORMASI PENDAFTARAN & JADWAL OTOMATIS -->
+            <! INFORMASI PENDAFTARAN & JADWAL OTOMATIS >
             <h5 class="section-title">
                 <i class="bi bi-journal-check me-2"></i>
                 Paket Belajar &amp; Jadwal Otomatis
@@ -1390,7 +1372,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                             <?= ($selectedJenjangAwal === '' || empty($daftar_paket)) ? 'disabled' : '' ?>
                             required>
 
-                        <option value=""><?= $selectedJenjangAwal === '' ? '-- Pilih Jenjang Pendidikan Terlebih Dahulu --' : (empty($daftar_paket) ? '-- Paket untuk Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ' Belum Tersedia --' : '-- Pilih Paket Belajar (Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ') --') ?></option>
+                        <option value=""><?= $selectedJenjangAwal === '' ? ' Pilih Jenjang Pendidikan Terlebih Dahulu ' : (empty($daftar_paket) ? ' Paket untuk Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ' Belum Tersedia ' : ' Pilih Paket Belajar (Jenjang ' . htmlspecialchars($selectedJenjangAwal, ENT_QUOTES, 'UTF-8') . ') ') ?></option>
 
                         <?php foreach ($daftar_paket as $paket): ?>
                             <?php $progPaket = derive_program_by_paket($paket['nama_paket']); ?>
@@ -1407,12 +1389,10 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                         <?php endforeach; ?>
 
                     </select>
-                    <small class="text-muted d-block mt-1">
-                        Daftar paket belajar hanya menampilkan paket yang sesuai dengan jenjang pendidikan siswa yang dipilih.
-                    </small>
+
                 </div>
 
-                <!-- LOADING INDICATOR -->
+                <! LOADING INDICATOR >
                 <div class="col-12 d-none" id="jadwalLoading">
                     <div class="schedule-loading-box d-flex align-items-center justify-content-center gap-3">
                         <div class="spinner-border spinner-border-sm text-success" role="status">
@@ -1422,7 +1402,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                     </div>
                 </div>
 
-                <!-- RINGKASAN OTOMATIS PAKET -->
+                <! RINGKASAN OTOMATIS PAKET >
                 <div class="col-12 d-none" id="paketInfoSection">
                     <div class="paket-summary-box">
                         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -1461,7 +1441,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                     </div>
                 </div>
 
-                <!-- NOTIFIKASI JADWAL TIDAK TERSEDIA / ERROR -->
+                <! NOTIFIKASI JADWAL TIDAK TERSEDIA / ERROR >
                 <div class="col-12 d-none" id="jadwalAlertBox">
                     <div class="alert alert-warning d-flex align-items-start gap-2 mb-0" id="jadwalAlertInner">
                         <i class="bi bi-exclamation-circle-fill fs-5 mt-1"></i>
@@ -1472,7 +1452,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                     </div>
                 </div>
 
-                <!-- PILIHAN JADWAL DARI DATABASE -->
+                <! PILIHAN JADWAL DARI DATABASE >
                 <div class="col-12 d-none" id="jadwalChoicesSection">
                     <label class="form-label">
                         Pilihan Jadwal Tersedia <span class="required">*</span>
@@ -1481,7 +1461,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                     <div id="jadwalChoicesList" class="row g-2"></div>
                 </div>
 
-                <!-- HARI & JAM TERISI OTOMATIS (READONLY) -->
+                <! HARI & JAM TERISI OTOMATIS (READONLY) >
                 <div class="col-12 d-none" id="jadwalAutoDetailSection">
                     <div class="row g-3">
                         <div class="col-md-4">
@@ -1505,7 +1485,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
 
             </div>
 
-            <!-- DOKUMEN BUKTI STATUS SISWA AKTIF -->
+            <! DOKUMEN BUKTI STATUS SISWA AKTIF >
             <h5 class="section-title">
                 <i class="bi bi-file-earmark-image me-2"></i>
                 Bukti Status Siswa Aktif
@@ -1521,9 +1501,7 @@ $selectedJadwalId = $selectedPaketId > 0 ? (int)($old['id_jadwal'] ?? 0) : 0;
                            id="reg_bukti_siswa_aktif"
                            class="form-control"
                            accept="image/png,.png">
-                    <small class="text-muted d-block mt-1">
-                        Unggah kartu pelajar / surat keterangan siswa aktif dalam format <strong>.PNG</strong>. Dapat juga diunggah atau diperbarui kemudian melalui Portal Siswa.
-                    </small>
+
                     <div class="mt-2 d-none" id="wrapPreviewBuktiAktif">
                         <img id="previewBuktiAktif" src="" alt="Pratinjau Bukti Siswa Aktif" class="img-thumbnail" style="max-height:160px;">
                     </div>
@@ -1784,7 +1762,7 @@ document.addEventListener('DOMContentLoaded', function () {
         resetScheduleState(true);
 
         if (!jenjangVal) {
-            selectPaket.innerHTML = '<option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>';
+            selectPaket.innerHTML = '<option value=""> Pilih Jenjang Pendidikan Terlebih Dahulu </option>';
             selectPaket.disabled = true;
             if (paketJenjangCards) {
                 paketJenjangCards.innerHTML = '';
@@ -1796,7 +1774,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (!Array.isArray(paketItems) || paketItems.length === 0) {
-            selectPaket.innerHTML = '<option value="">-- Paket untuk Jenjang ' + escapeHtml(jenjangVal) + ' Belum Tersedia --</option>';
+            selectPaket.innerHTML = '<option value=""> Paket untuk Jenjang ' + escapeHtml(jenjangVal) + ' Belum Tersedia </option>';
             selectPaket.disabled = true;
             if (paketJenjangCards) {
                 paketJenjangCards.innerHTML = '';
@@ -1812,7 +1790,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         selectPaket.disabled = false;
         btnSubmit.disabled = false;
-        selectPaket.innerHTML = '<option value="">-- Pilih Paket Belajar (Jenjang ' + escapeHtml(jenjangVal) + ') --</option>';
+        selectPaket.innerHTML = '<option value=""> Pilih Paket Belajar (Jenjang ' + escapeHtml(jenjangVal) + ') </option>';
 
         if (paketJenjangCards) {
             paketJenjangCards.innerHTML = '';
@@ -2013,7 +1991,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const jvj = selJenjang ? selJenjang.value : '';
         const list = schoolOptionsMap[jvj] || [];
         if (!selKategoriSek) return;
-        selKategoriSek.innerHTML = '<option value="">-- Pilih Sekolah / Kategori --</option>';
+        selKategoriSek.innerHTML = '<option value=""> Pilih Sekolah / Kategori </option>';
         list.forEach(function (item) {
             const opt = document.createElement('option');
             opt.value = item;

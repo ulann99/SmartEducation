@@ -22,16 +22,28 @@ if (empty($_SESSION['csrf_rfm'])) {
 $current_page = 'rfm';
 $page_title = 'Analisis RFM & Segmentasi Siswa';
 
-$periode_valid = [
-    'Semua Waktu',
-    '3 Bulan Terakhir',
-    '6 Bulan Terakhir',
-    '1 Tahun Terakhir'
-];
-$periode = trim($_GET['periode'] ?? 'Semua Waktu');
-if (!in_array($periode, $periode_valid, true)) {
-    $periode = 'Semua Waktu';
+$periode_raw = trim($_GET['periode'] ?? 'Semua Waktu');
+$req_tgl_awal = trim($_GET['tanggal_awal'] ?? '');
+$req_tgl_akhir = trim($_GET['tanggal_akhir'] ?? '');
+$periode_error = null;
+
+try {
+    $resolved_periode = rfm_resolve_period(
+        $pdo,
+        $periode_raw,
+        $req_tgl_awal !== '' ? $req_tgl_awal : null,
+        $req_tgl_akhir !== '' ? $req_tgl_akhir : null
+    );
+} catch (InvalidArgumentException $e) {
+    $periode_error = $e->getMessage();
+    $resolved_periode = rfm_resolve_period($pdo, 'Semua Waktu');
 }
+
+$periode = $resolved_periode['periode_key'];
+$periode_mode = $resolved_periode['mode'];
+$periode_start_date = $resolved_periode['start_date'];
+$periode_end_date = $resolved_periode['end_date'];
+$periode_today = $resolved_periode['today'];
 
 $filter_segmen = trim($_GET['segmen'] ?? '');
 $allowed_filter_segmen = ['Pembayar Rutin', 'Perlu Pengingat', 'Berisiko'];
@@ -124,7 +136,8 @@ $sql = "
         paket.jenjang AS jenjang_paket,
         paket.harga AS harga_paket,
         COALESCE(tagihan.jumlah_belum_lunas, 0) AS jumlah_belum_lunas,
-        COALESCE(tagihan.total_belum_lunas, 0) AS total_belum_lunas
+        COALESCE(tagihan.total_belum_lunas, 0) AS total_belum_lunas,
+        CASE WHEN lifetime_pay.id_siswa IS NOT NULL THEN 1 ELSE 0 END AS pernah_bayar_sebelumnya
 
     FROM analisis_rfm r
 
@@ -162,6 +175,16 @@ $sql = "
         GROUP BY t2.id_siswa
     ) tagihan
         ON tagihan.id_siswa = r.id_siswa
+
+    LEFT JOIN (
+        SELECT DISTINCT
+            COALESCE(NULLIF(pb2.id_siswa, 0), pd2.id_siswa) AS id_siswa
+        FROM pembayaran pb2
+        LEFT JOIN pendaftaran pd2 ON pd2.id_pendaftaran = pb2.id_pendaftaran
+        WHERE pb2.status_pembayaran = 'Berhasil'
+          AND pb2.tanggal_bayar <= CURDATE()
+    ) lifetime_pay
+        ON lifetime_pay.id_siswa = r.id_siswa
 
     {$whereRfm}
 
@@ -262,7 +285,8 @@ $daftar_periode = [
     'Semua Waktu',
     '3 Bulan Terakhir',
     '6 Bulan Terakhir',
-    '1 Tahun Terakhir'
+    '1 Tahun Terakhir',
+    'Rentang Tanggal'
 ];
 ?>
 
@@ -725,8 +749,15 @@ $chart_values = array_values($segment_counts);
 
     <!-- FILTER PERIODE -->
     <div class="rfm-filter-card">
+        <?php if ($periode_error !== null): ?>
+            <div class="alert alert-danger py-2 px-3 mb-3 small">
+                <i class="bi bi-exclamation-circle me-1"></i>
+                <?= htmlspecialchars($periode_error, ENT_QUOTES, 'UTF-8') ?>
+            </div>
+        <?php endif; ?>
         <?php $can_manage_rfm = has_permission('rfm', 'manage'); ?>
         <form method="GET"
+              id="formFilterPeriodeRfm"
               action="<?= $can_manage_rfm ? base_url('modules/rfm/hitung.php') : base_url('modules/rfm/index.php') ?>"
               <?php if ($can_manage_rfm): ?>
               data-confirm="Jalankan perhitungan ulang Analisis RFM untuk periode yang dipilih? Hasil analisis sebelumnya pada periode ini akan diperbarui."
@@ -737,7 +768,7 @@ $chart_values = array_values($segment_counts);
 
             <div class="row align-items-end g-3">
 
-                <div class="col-md-5">
+                <div class="col-md-4">
 
                     <label for="periode">Periode Analisis</label>
 
@@ -748,9 +779,9 @@ $chart_values = array_values($segment_counts);
                         <?php foreach ($daftar_periode as $item_periode): ?>
 
                             <option value="<?= htmlspecialchars($item_periode) ?>"
-                                <?= $periode === $item_periode ? 'selected' : '' ?>>
+                                <?= $periode_mode === $item_periode ? 'selected' : '' ?>>
 
-                                <?= htmlspecialchars($item_periode) ?>
+                                <?= htmlspecialchars($item_periode === 'Rentang Tanggal' ? 'Rentang Tanggal Kustom' : $item_periode) ?>
 
                             </option>
 
@@ -760,7 +791,29 @@ $chart_values = array_values($segment_counts);
 
                 </div>
 
-                <div class="col-md-3">
+                <div class="col-md-2 rfm-custom-date-wrap <?= $periode_mode === 'Rentang Tanggal' ? '' : 'd-none' ?>">
+                    <label for="rfmTanggalAwal">Tanggal Awal</label>
+                    <input type="date"
+                           name="tanggal_awal"
+                           id="rfmTanggalAwal"
+                           class="form-control"
+                           max="<?= htmlspecialchars($periode_today, ENT_QUOTES, 'UTF-8') ?>"
+                           value="<?= htmlspecialchars($periode_start_date, ENT_QUOTES, 'UTF-8') ?>"
+                           <?= $periode_mode === 'Rentang Tanggal' ? 'required' : 'disabled' ?>>
+                </div>
+
+                <div class="col-md-2 rfm-custom-date-wrap <?= $periode_mode === 'Rentang Tanggal' ? '' : 'd-none' ?>">
+                    <label for="rfmTanggalAkhir">Tanggal Akhir</label>
+                    <input type="date"
+                           name="tanggal_akhir"
+                           id="rfmTanggalAkhir"
+                           class="form-control"
+                           max="<?= htmlspecialchars($periode_today, ENT_QUOTES, 'UTF-8') ?>"
+                           value="<?= htmlspecialchars($periode_end_date, ENT_QUOTES, 'UTF-8') ?>"
+                           <?= $periode_mode === 'Rentang Tanggal' ? 'required' : 'disabled' ?>>
+                </div>
+
+                <div class="col-md-auto">
 
                     <button type="submit"
                             class="rfm-btn rfm-btn-primary">
@@ -772,8 +825,12 @@ $chart_values = array_values($segment_counts);
 
                 </div>
 
-                <div class="col-md-4 text-md-end">
+                <div class="col text-md-end">
 
+                    <small class="text-muted d-block">
+                        Rentang Data:
+                        <strong><?= htmlspecialchars(format_tanggal($periode_start_date) . ' s/d ' . format_tanggal($periode_end_date)) ?></strong>
+                    </small>
                     <small class="text-muted">
                         Tanggal Analisis:
                         <strong><?= htmlspecialchars($tanggal_analisis) ?></strong>
@@ -1226,9 +1283,15 @@ $chart_values = array_values($segment_counts);
 
                                     <div class="rfm-score-detail">
                                         <?php if ($row['recency_days'] === null): ?>
-                                            <span class="text-danger">
-                                                Belum pernah membayar
-                                            </span>
+                                            <?php if (!empty($row['pernah_bayar_sebelumnya']) && $periode_mode !== 'Semua Waktu'): ?>
+                                                <span class="text-warning">
+                                                    Belum bayar di periode ini
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="text-danger">
+                                                    Belum pernah membayar
+                                                </span>
+                                            <?php endif; ?>
                                         <?php else: ?>
                                             <?= (int) $row['recency_days'] ?> hari
                                         <?php endif; ?>
@@ -1967,6 +2030,48 @@ window.RFM_ACTION_URL = <?= json_encode(base_url('modules/rfm/simpan_tindakan.ph
 window.RFM_CAN_MANAGE = <?= json_encode((bool)$can_manage_rfm) ?>;
 
 document.addEventListener('DOMContentLoaded', function () {
+    const selPeriodeRfm = document.getElementById('periode');
+    const customDateWraps = document.querySelectorAll('.rfm-custom-date-wrap');
+    const inputTglAwal = document.getElementById('rfmTanggalAwal');
+    const inputTglAkhir = document.getElementById('rfmTanggalAkhir');
+    const formFilterPeriode = document.getElementById('formFilterPeriodeRfm');
+
+    function syncCustomDateInputs() {
+        if (!selPeriodeRfm) return;
+        const isCustom = selPeriodeRfm.value === 'Rentang Tanggal';
+        customDateWraps.forEach(function (el) {
+            el.classList.toggle('d-none', !isCustom);
+        });
+        [inputTglAwal, inputTglAkhir].forEach(function (inp) {
+            if (!inp) return;
+            inp.disabled = !isCustom;
+            inp.required = isCustom;
+        });
+    }
+
+    if (selPeriodeRfm) {
+        selPeriodeRfm.addEventListener('change', syncCustomDateInputs);
+        syncCustomDateInputs();
+    }
+
+    if (formFilterPeriode) {
+        formFilterPeriode.addEventListener('submit', function (e) {
+            if (selPeriodeRfm && selPeriodeRfm.value === 'Rentang Tanggal' && inputTglAwal && inputTglAkhir) {
+                if (!inputTglAwal.value || !inputTglAkhir.value) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    alert('Tanggal awal dan tanggal akhir periode analisis wajib diisi.');
+                    return;
+                }
+                if (inputTglAwal.value > inputTglAkhir.value) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    alert('Tanggal awal tidak boleh lebih besar dari tanggal akhir.');
+                }
+            }
+        }, true);
+    }
+
     function escapeHtmlRfm(text) {
         const div = document.createElement('div');
         div.textContent = text == null ? '' : String(text);

@@ -607,12 +607,12 @@ require_once BASEPATH . '/includes/navbar.php';
 
 <div class="page-header">
     <div>
-        <h1><i class="bi bi-cpu me-2 text-mint"></i>Penjadwalan Otomatis Satu Bulan Penuh (CSP + Backtracking)</h1>
-        <p>Buat jadwal kelas kalender penuh (tanggal 1 hingga akhir bulan) tanpa bentrok tutor, ruangan, siswa, maupun jam sekolah.</p>
+        <h1><i></i></h1>
+        <p></p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <a href="<?= base_url('modules/jadwal/informasi.php?bulan=' . $selMonth . '&tahun=' . $selYear); ?>" class="btn btn-dark-mint">
-            <i class="bi bi-calendar3"></i> Kelola &amp; Kalender Jadwal Resmi
+            <i class="bi bi-calendar3"></i>
         </a>
     </div>
 </div>

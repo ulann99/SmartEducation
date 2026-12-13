@@ -4,90 +4,361 @@
  * SMART EDUCATION PAREPARE
  */
 
-if (!function_exists('recalculate_rfm')) {
+if (!function_exists('rfm_preset_periods')) {
     /**
-     * Menghitung ulang dan menyimpan hasil analisis RFM ke tabel analisis_rfm
-     * untuk periode tertentu (hanya menghitung pembayaran berstatus 'Berhasil').
-     *
-     * @param PDO    $pdo
-     * @param string $periode ('Semua Waktu' | '3 Bulan Terakhir' | '6 Bulan Terakhir' | '1 Tahun Terakhir')
-     * @return int Jumlah siswa yang diproses
+     * Daftar periode analisis standar yang tersedia.
      */
-    function recalculate_rfm(PDO $pdo, string $periode = 'Semua Waktu'): int
+    function rfm_preset_periods(): array
     {
-        $periode_valid = [
+        return [
             'Semua Waktu',
             '3 Bulan Terakhir',
             '6 Bulan Terakhir',
             '1 Tahun Terakhir',
         ];
+    }
+}
 
-        if (!in_array($periode, $periode_valid, true)) {
+if (!function_exists('rfm_parse_date_ymd')) {
+    /**
+     * Memvalidasi tanggal format YYYY-MM-DD secara ketat.
+     */
+    function rfm_parse_date_ymd(?string $dateStr): ?DateTimeImmutable
+    {
+        if ($dateStr === null) {
+            return null;
+        }
+        $clean = trim($dateStr);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $clean)) {
+            return null;
+        }
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $clean);
+        if (!$dt || $dt->format('Y-m-d') !== $clean) {
+            return null;
+        }
+        return $dt;
+    }
+}
+
+if (!function_exists('rfm_resolve_period')) {
+    /**
+     * Memvalidasi dan menyelesaikan periode analisis menjadi rentang tanggal eksplisit [start_date, end_date].
+     * Transaksi di masa depan (> hari ini) tidak pernah diikutsertakan.
+     *
+     * @throws InvalidArgumentException jika rentang tanggal kustom tidak valid
+     */
+    function rfm_resolve_period(
+        PDO $pdo,
+        string $periode = 'Semua Waktu',
+        ?string $tanggal_awal = null,
+        ?string $tanggal_akhir = null
+    ): array {
+        $todayStr = (string)($pdo->query("SELECT CURDATE()")->fetchColumn() ?: date('Y-m-d'));
+        $todayDt  = rfm_parse_date_ymd($todayStr) ?: new DateTimeImmutable(date('Y-m-d'));
+        $todayStr = $todayDt->format('Y-m-d');
+
+        $periode = trim($periode);
+
+        // Tangani format key rentang kustom "YYYY-MM-DD s/d YYYY-MM-DD"
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})\s+s\/d\s+(\d{4}-\d{2}-\d{2})$/', $periode, $m)) {
+            $tanggal_awal  = $m[1];
+            $tanggal_akhir = $m[2];
+            $periode       = 'Rentang Tanggal';
+        }
+
+        if ($periode === 'Rentang Tanggal') {
+            $startDt = rfm_parse_date_ymd($tanggal_awal);
+            $endDt   = rfm_parse_date_ymd($tanggal_akhir);
+
+            if (!$startDt || !$endDt) {
+                throw new InvalidArgumentException('Tanggal awal dan tanggal akhir periode analisis harus valid (format YYYY-MM-DD).');
+            }
+            if ($startDt > $endDt) {
+                throw new InvalidArgumentException('Tanggal awal periode analisis tidak boleh lebih besar dari tanggal akhir.');
+            }
+            if ($startDt > $todayDt) {
+                throw new InvalidArgumentException('Tanggal awal periode analisis tidak boleh berada di masa depan.');
+            }
+            if ($endDt > $todayDt) {
+                throw new InvalidArgumentException('Tanggal akhir periode analisis tidak boleh melebihi hari ini (' . $todayStr . ').');
+            }
+
+            $startStr = $startDt->format('Y-m-d');
+            $endStr   = $endDt->format('Y-m-d');
+            $key      = $startStr . ' s/d ' . $endStr;
+
+            return [
+                'periode_key' => $key,
+                'mode'        => 'Rentang Tanggal',
+                'start_date'  => $startStr,
+                'end_date'    => $endStr,
+                'today'       => $todayStr,
+                'is_custom'   => true,
+            ];
+        }
+
+        if (!in_array($periode, rfm_preset_periods(), true)) {
             $periode = 'Semua Waktu';
         }
 
-        $date_condition = '';
+        $endStr = $todayStr;
         if ($periode === '3 Bulan Terakhir') {
-            $date_condition = " AND pb.tanggal_bayar >= DATE_SUB(CURDATE(), INTERVAL 3 MONTH) ";
+            $startStr = $todayDt->modify('-3 months')->format('Y-m-d');
         } elseif ($periode === '6 Bulan Terakhir') {
-            $date_condition = " AND pb.tanggal_bayar >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH) ";
+            $startStr = $todayDt->modify('-6 months')->format('Y-m-d');
         } elseif ($periode === '1 Tahun Terakhir') {
-            $date_condition = " AND pb.tanggal_bayar >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR) ";
+            $startStr = $todayDt->modify('-1 year')->format('Y-m-d');
+        } else {
+            $stmtMin = $pdo->prepare("
+                SELECT MIN(tanggal_bayar)
+                FROM pembayaran
+                WHERE status_pembayaran = 'Berhasil'
+                  AND tanggal_bayar <= :today
+            ");
+            $stmtMin->execute([':today' => $todayStr]);
+            $minPay = $stmtMin->fetchColumn();
+            $minDt  = rfm_parse_date_ymd($minPay ? (string)$minPay : null);
+            $startStr = ($minDt && $minDt <= $todayDt) ? $minDt->format('Y-m-d') : $todayStr;
         }
+
+        return [
+            'periode_key' => $periode,
+            'mode'        => $periode,
+            'start_date'  => $startStr,
+            'end_date'    => $endStr,
+            'today'       => $todayStr,
+            'is_custom'   => false,
+        ];
+    }
+}
+
+if (!function_exists('rfm_normalize_period_key')) {
+    /**
+     * Memvalidasi string key periode yang disimpan di database (preset atau "YYYY-MM-DD s/d YYYY-MM-DD").
+     */
+    function rfm_normalize_period_key(?string $periode): string
+    {
+        $clean = trim((string)($periode ?? ''));
+        if (in_array($clean, rfm_preset_periods(), true)) {
+            return $clean;
+        }
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})\s+s\/d\s+(\d{4}-\d{2}-\d{2})$/', $clean, $m)) {
+            $s = rfm_parse_date_ymd($m[1]);
+            $e = rfm_parse_date_ymd($m[2]);
+            if ($s && $e && $s <= $e) {
+                return $s->format('Y-m-d') . ' s/d ' . $e->format('Y-m-d');
+            }
+        }
+        return 'Semua Waktu';
+    }
+}
+
+if (!function_exists('rfm_score_recency')) {
+    /**
+     * Menghitung skor Recency (1-3):
+     * 0-30 hari => 3, 31-60 hari => 2, > 60 hari atau belum pernah membayar (null) => 1.
+     */
+    function rfm_score_recency(?int $recencyDays): int
+    {
+        if ($recencyDays === null) {
+            return 1;
+        }
+        $days = max(0, $recencyDays);
+        if ($days <= 30) {
+            return 3;
+        }
+        if ($days <= 60) {
+            return 2;
+        }
+        return 1;
+    }
+}
+
+if (!function_exists('rfm_score_frequency')) {
+    /**
+     * Menghitung skor Frequency (1-3):
+     * >= 4 transaksi => 3, 2-3 transaksi => 2, 0-1 transaksi => 1.
+     */
+    function rfm_score_frequency(int $frequencyCount): int
+    {
+        if ($frequencyCount >= 4) {
+            return 3;
+        }
+        if ($frequencyCount >= 2) {
+            return 2;
+        }
+        return 1;
+    }
+}
+
+if (!function_exists('rfm_calculate_monetary_scores')) {
+    /**
+     * Menghitung skor Monetary (1-3) menggunakan metode Tertile (Midpoint-Rank Tertile).
+     *
+     * Aturan:
+     * - Siswa tanpa pembayaran (nominal <= 0) selalu mendapat skor 1.
+     * - Hanya siswa pembayar (nominal > 0) dalam periode yang sama yang membentuk distribusi Tertile.
+     * - Jika jumlah pembayar < 3 atau seluruh pembayar memiliki nominal yang sama (min == max):
+     *   - 1 pembayar atau semua bernominal sama => skor 2 (menengah/seragam, skor valid 1-3).
+     *   - 2 pembayar bernominal berbeda => nominal lebih kecil skor 1, lebih besar skor 3.
+     * - Untuk >= 3 pembayar dengan variasi nominal:
+     *   Nilai kembar (ties) dikelompokkan pada rentang indeks [L, R] dan dinilai dengan posisi
+     *   tengah peringkat p = (L + R + 1) / (2N):
+     *     - p <= 1/3  (3*(L+R+1) <= 2*N) => skor 1 (Tertile terendah)
+     *     - 1/3 < p < 2/3                => skor 2 (Tertile menengah)
+     *     - p >= 2/3 (3*(L+R+1) >= 4*N)  => skor 3 (Tertile tertinggi)
+     *
+     * @param array<int|string, float|int|string> $monetaryByStudent
+     * @return array<int|string, int>
+     */
+    function rfm_calculate_monetary_scores(array $monetaryByStudent): array
+    {
+        $scores = [];
+        $payingAmounts = [];
+
+        foreach ($monetaryByStudent as $key => $rawAmount) {
+            $amount = round((float)$rawAmount, 2);
+            if ($amount <= 0.0) {
+                $scores[$key] = 1;
+            } else {
+                $payingAmounts[$key] = $amount;
+            }
+        }
+
+        $n = count($payingAmounts);
+        if ($n === 0) {
+            return $scores;
+        }
+
+        $sorted = array_values($payingAmounts);
+        sort($sorted, SORT_NUMERIC);
+
+        $minVal = $sorted[0];
+        $maxVal = $sorted[$n - 1];
+
+        // Kasus 1 pembayar atau seluruh pembayar memiliki nominal identik
+        if ($n === 1 || abs($maxVal - $minVal) < 0.005) {
+            foreach ($payingAmounts as $key => $_) {
+                $scores[$key] = 2;
+            }
+            return $scores;
+        }
+
+        // Bangun peta skor per nilai nominal unik dengan midpoint-rank tertile
+        $scoreByAmountKey = [];
+        $i = 0;
+        while ($i < $n) {
+            $val = $sorted[$i];
+            $valKey = number_format($val, 2, '.', '');
+            $j = $i;
+            while ($j + 1 < $n && number_format($sorted[$j + 1], 2, '.', '') === $valKey) {
+                $j++;
+            }
+
+            // L = $i, R = $j (0-based)
+            $numerator = 3 * ($i + $j + 1);
+            if ($numerator <= 2 * $n) {
+                $scoreByAmountKey[$valKey] = 1;
+            } elseif ($numerator < 4 * $n) {
+                $scoreByAmountKey[$valKey] = 2;
+            } else {
+                $scoreByAmountKey[$valKey] = 3;
+            }
+
+            $i = $j + 1;
+        }
+
+        foreach ($payingAmounts as $key => $amount) {
+            $valKey = number_format($amount, 2, '.', '');
+            $scores[$key] = $scoreByAmountKey[$valKey] ?? 1;
+        }
+
+        return $scores;
+    }
+}
+
+if (!function_exists('rfm_determine_segment')) {
+    /**
+     * Menentukan segmentasi siswa berdasarkan Total Skor RFM (rentang 3-9):
+     * 8-9 => Pembayar Rutin, 5-7 => Perlu Pengingat, 3-4 => Berisiko.
+     */
+    function rfm_determine_segment(int $totalScore): string
+    {
+        if ($totalScore >= 8) {
+            return 'Pembayar Rutin';
+        }
+        if ($totalScore >= 5) {
+            return 'Perlu Pengingat';
+        }
+        return 'Berisiko';
+    }
+}
+
+if (!function_exists('recalculate_rfm')) {
+    /**
+     * Menghitung ulang dan menyimpan hasil analisis RFM ke tabel analisis_rfm
+     * untuk periode tertentu (hanya menghitung pembayaran berstatus 'Berhasil').
+     *
+     * @param PDO         $pdo
+     * @param string      $periode       ('Semua Waktu' | '3 Bulan Terakhir' | '6 Bulan Terakhir' | '1 Tahun Terakhir' | 'Rentang Tanggal' | 'YYYY-MM-DD s/d YYYY-MM-DD')
+     * @param string|null $tanggal_awal  Tanggal awal opsional (wajib jika $periode === 'Rentang Tanggal')
+     * @param string|null $tanggal_akhir Tanggal akhir opsional (wajib jika $periode === 'Rentang Tanggal')
+     * @return int Jumlah siswa yang diproses
+     */
+    function recalculate_rfm(
+        PDO $pdo,
+        string $periode = 'Semua Waktu',
+        ?string $tanggal_awal = null,
+        ?string $tanggal_akhir = null
+    ): int {
+        $resolved = rfm_resolve_period($pdo, $periode, $tanggal_awal, $tanggal_akhir);
+        $periodeKey = $resolved['periode_key'];
+        $startDate  = $resolved['start_date'];
+        $endDate    = $resolved['end_date'];
+        $todayDate  = $resolved['today'];
+
+        // Pastikan seluruh komponen R, F, M memakai periode yang sama dan tidak menghitung transaksi masa depan
+        $effectiveEndDate = ($endDate <= $todayDate) ? $endDate : $todayDate;
 
         $sql = "
             SELECT
                 s.id_siswa,
                 s.nama_lengkap,
-                DATEDIFF(CURDATE(), riwayat.last_payment) AS recency_days,
-                COALESCE(periode.frequency_count, 0) AS frequency_count,
-                COALESCE(periode.monetary_amount, 0) AS monetary_amount
+                DATEDIFF(:end_ref, agg.last_payment) AS recency_days,
+                COALESCE(agg.frequency_count, 0) AS frequency_count,
+                COALESCE(agg.monetary_amount, 0) AS monetary_amount
             FROM siswa s
             LEFT JOIN (
                 SELECT
-                    COALESCE(pd.id_siswa, pb.id_siswa) AS id_siswa,
-                    MAX(pb.tanggal_bayar) AS last_payment
-                FROM pembayaran pb
-                LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
-                WHERE pb.status_pembayaran = 'Berhasil'
-                {$date_condition}
-                GROUP BY COALESCE(pd.id_siswa, pb.id_siswa)
-            ) riwayat ON s.id_siswa = riwayat.id_siswa
-            LEFT JOIN (
-                SELECT
-                    COALESCE(pd.id_siswa, pb.id_siswa) AS id_siswa,
-                    COUNT(pb.id_pembayaran) AS frequency_count,
+                    COALESCE(NULLIF(pb.id_siswa, 0), pd.id_siswa) AS id_siswa,
+                    MAX(pb.tanggal_bayar) AS last_payment,
+                    COUNT(DISTINCT pb.id_pembayaran) AS frequency_count,
                     COALESCE(SUM(pb.jumlah_bayar), 0) AS monetary_amount
                 FROM pembayaran pb
                 LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
                 WHERE pb.status_pembayaran = 'Berhasil'
-                {$date_condition}
-                GROUP BY COALESCE(pd.id_siswa, pb.id_siswa)
-            ) periode ON s.id_siswa = periode.id_siswa
+                  AND pb.tanggal_bayar >= :start_date
+                  AND pb.tanggal_bayar <= :end_date
+                  AND pb.tanggal_bayar <= :today_date
+                GROUP BY COALESCE(NULLIF(pb.id_siswa, 0), pd.id_siswa)
+            ) agg ON s.id_siswa = agg.id_siswa
             ORDER BY s.nama_lengkap ASC
         ";
 
-        $students_rfm = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+        $stmtFetch = $pdo->prepare($sql);
+        $stmtFetch->execute([
+            ':end_ref'    => $effectiveEndDate,
+            ':start_date' => $startDate,
+            ':end_date'   => $effectiveEndDate,
+            ':today_date' => $todayDate,
+        ]);
+        $students_rfm = $stmtFetch->fetchAll(PDO::FETCH_ASSOC);
 
-        $monetary_values = [];
+        $monetaryMap = [];
         foreach ($students_rfm as $st) {
-            $amount = (float)$st['monetary_amount'];
-            if ($amount > 0) {
-                $monetary_values[] = $amount;
-            }
+            $monetaryMap[(int)$st['id_siswa']] = (float)$st['monetary_amount'];
         }
-
-        sort($monetary_values, SORT_NUMERIC);
-        $jumlah_pembayar  = count($monetary_values);
-        $batas_monetary_1 = 0;
-        $batas_monetary_2 = 0;
-
-        if ($jumlah_pembayar >= 3) {
-            $index_1          = (int)ceil($jumlah_pembayar / 3) - 1;
-            $index_2          = (int)ceil((2 * $jumlah_pembayar) / 3) - 1;
-            $batas_monetary_1 = $monetary_values[$index_1];
-            $batas_monetary_2 = $monetary_values[$index_2];
-        }
+        $monetaryScores = rfm_calculate_monetary_scores($monetaryMap);
 
         $ownTx = !$pdo->inTransaction();
         if ($ownTx) {
@@ -99,7 +370,7 @@ if (!function_exists('recalculate_rfm')) {
                 DELETE FROM analisis_rfm
                 WHERE periode_analisis = :periode
             ");
-            $stmt_delete->execute([':periode' => $periode]);
+            $stmt_delete->execute([':periode' => $periodeKey]);
 
             $stmt_insert = $pdo->prepare("
                 INSERT INTO analisis_rfm (
@@ -130,53 +401,20 @@ if (!function_exists('recalculate_rfm')) {
             ");
 
             foreach ($students_rfm as $st) {
-                $r_days   = $st['recency_days'] !== null ? (int)$st['recency_days'] : null;
-                $f_count  = (int)$st['frequency_count'];
-                $m_amount = (float)$st['monetary_amount'];
+                $sid      = (int)$st['id_siswa'];
+                $r_days   = $st['recency_days'] !== null ? max(0, (int)$st['recency_days']) : null;
+                $f_count  = max(0, (int)$st['frequency_count']);
+                $m_amount = max(0.0, round((float)$st['monetary_amount'], 2));
 
-                if ($r_days === null) {
-                    $r_score = 1;
-                } elseif ($r_days <= 30) {
-                    $r_score = 3;
-                } elseif ($r_days <= 60) {
-                    $r_score = 2;
-                } else {
-                    $r_score = 1;
-                }
-
-                if ($f_count >= 4) {
-                    $f_score = 3;
-                } elseif ($f_count >= 2) {
-                    $f_score = 2;
-                } else {
-                    $f_score = 1;
-                }
-
-                if ($m_amount <= 0) {
-                    $m_score = 1;
-                } elseif ($jumlah_pembayar < 3) {
-                    $m_score = 2;
-                } elseif ($m_amount <= $batas_monetary_1) {
-                    $m_score = 1;
-                } elseif ($m_amount <= $batas_monetary_2) {
-                    $m_score = 2;
-                } else {
-                    $m_score = 3;
-                }
-
+                $r_score   = rfm_score_recency($r_days);
+                $f_score   = rfm_score_frequency($f_count);
+                $m_score   = $monetaryScores[$sid] ?? 1;
                 $total_rfm = $r_score + $f_score + $m_score;
-
-                if ($total_rfm >= 8) {
-                    $segment = 'Pembayar Rutin';
-                } elseif ($total_rfm >= 5) {
-                    $segment = 'Perlu Pengingat';
-                } else {
-                    $segment = 'Berisiko';
-                }
+                $segment   = rfm_determine_segment($total_rfm);
 
                 $stmt_insert->execute([
-                    ':id_siswa'    => (int)$st['id_siswa'],
-                    ':periode'     => $periode,
+                    ':id_siswa'    => $sid,
+                    ':periode'     => $periodeKey,
                     ':recency'     => $r_days,
                     ':frequency'   => $f_count,
                     ':monetary'    => $m_amount,
@@ -198,6 +436,27 @@ if (!function_exists('recalculate_rfm')) {
                 $pdo->rollBack();
             }
             throw $e;
+        }
+    }
+}
+
+if (!function_exists('rfm_sync_all_periods')) {
+    /**
+     * Menyinkronkan ulang 'Semua Waktu' serta seluruh periode standar yang sudah ada
+     * di tabel analisis_rfm ketika terjadi perubahan data pembayaran.
+     */
+    function rfm_sync_all_periods(PDO $pdo): void
+    {
+        $periodsToSync = ['Semua Waktu'];
+        $existing = $pdo->query("SELECT DISTINCT periode_analisis FROM analisis_rfm")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($existing as $p) {
+            $pStr = trim((string)$p);
+            if (in_array($pStr, rfm_preset_periods(), true) && !in_array($pStr, $periodsToSync, true)) {
+                $periodsToSync[] = $pStr;
+            }
+        }
+        foreach ($periodsToSync as $per) {
+            recalculate_rfm($pdo, $per);
         }
     }
 }
