@@ -19,7 +19,7 @@ $isFromAdmin = ($from === 'administrator');
 if ($isFromAdmin) {
     require_permission('administrator', 'manage');
     $current_page = 'administrator';
-    $page_title   = '';
+    $page_title   = 'Tambah Administrator';
     $back_url     = base_url('modules/users/administrator.php');
 } else {
     require_permission('users', 'manage');
