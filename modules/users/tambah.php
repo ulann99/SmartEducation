@@ -219,8 +219,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER -->
     <div class="page-heading">
         <div>
-            <h3><?= $isFromAdmin ? 'Tambah Administrator' : 'Tambah Pengguna'; ?></h3>
-            <p><?= $isFromAdmin ? 'Tambahkan akun administrator baru ke sistem Smart Education Parepare.' : 'Tambahkan akun baru ke sistem Smart Education Parepare.'; ?></p>
+            <h3><?= $isFromAdmin ? ?></h3>
+            <p><?= ?></p>
         </div>
 
         <a href="<?= htmlspecialchars($back_url, ENT_QUOTES, 'UTF-8'); ?>"
