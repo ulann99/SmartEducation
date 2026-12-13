@@ -25,45 +25,76 @@ jobs:
 
       # 3. Menambahkan server ke known_hosts
       - name: Add server to known_hosts
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
         run: |
           mkdir -p ~/.ssh
-          ssh-keyscan -p "${{ secrets.SSH_PORT }}" -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+          chmod 700 ~/.ssh
+
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+          chmod 600 ~/.ssh/known_hosts
 
       # 4. Memeriksa koneksi SSH
       - name: Test SSH connection
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
         run: |
-          ssh -p "${{ secrets.SSH_PORT }}" \
+          ssh -p "$SSH_PORT" \
             -o BatchMode=yes \
-            "${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}" \
+            "$SSH_USERNAME@$SSH_HOST" \
             "echo 'SSH connection successful'"
 
-      # 5. Mengirim file website ke public_html
+      # 5. Mengirim file website ke cPanel menggunakan TAR
       - name: Deploy website to cPanel
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          REMOTE_PATH: /home/smartedu/public_html
         run: |
-          rsync -avz --delete \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='uploads/' \
-            --exclude='error_log' \
-            --exclude='config/database.php' \
-            --exclude='config/koneksi.php' \
-            -e "ssh -p ${{ secrets.SSH_PORT }}" \
-            ./ \
-            "${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:/home/smartedu/public_html/"
+          echo "Memulai deployment SmartEducation..."
+
+          tar \
+            --exclude='./.git' \
+            --exclude='./.github' \
+            --exclude='./uploads' \
+            --exclude='./error_log' \
+            --exclude='./config/database.php' \
+            --exclude='./config/koneksi.php' \
+            -czf - . | ssh -p "$SSH_PORT" \
+              -o BatchMode=yes \
+              "$SSH_USERNAME@$SSH_HOST" \
+              "mkdir -p '$REMOTE_PATH' && tar -xzf - -C '$REMOTE_PATH'"
+
+          echo "File SmartEducation berhasil dikirim."
 
       # 6. Mengatur permission folder hosting
       - name: Set directory and file permissions
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
         run: |
-          ssh -p "${{ secrets.SSH_PORT }}" \
-            "${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}" << 'EOF'
+          ssh -p "$SSH_PORT" \
+            -o BatchMode=yes \
+            "$SSH_USERNAME@$SSH_HOST" << 'EOF'
 
             cd /home/smartedu/public_html
 
             # Permission folder
-            find . -type d -not -path './uploads/*' -exec chmod 755 {} \;
+            find . -type d \
+              -not -path './uploads' \
+              -not -path './uploads/*' \
+              -exec chmod 755 {} \;
 
             # Permission file
-            find . -type f -not -path './uploads/*' -exec chmod 644 {} \;
+            find . -type f \
+              -not -path './uploads/*' \
+              -exec chmod 644 {} \;
 
             # Memastikan folder uploads tersedia
             mkdir -p uploads
