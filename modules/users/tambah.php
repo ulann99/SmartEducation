@@ -219,8 +219,8 @@ require_once $root . '/includes/navbar.php';
     <!-- HEADER -->
     <div class="page-heading">
         <div>
-            <h3><?= $isFromAdmin ? ?></h3>
-            <p><?= ?></p>
+            <h3><?= htmlspecialchars($page_title, ENT_QUOTES, 'UTF-8'); ?></h3>
+<p></p>
         </div>
 
         <a href="<?= htmlspecialchars($back_url, ENT_QUOTES, 'UTF-8'); ?>"
