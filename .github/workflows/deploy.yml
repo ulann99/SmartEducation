@@ -1,3 +1,4 @@
+
 name: Deploy SmartEducation to cPanel
 
 on:
@@ -8,21 +9,27 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     steps:
+      # 1. Mengambil kode dari repository GitHub
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Menyiapkan koneksi SSH
       - name: Setup SSH
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
+      # 3. Mendaftarkan server cPanel ke known_hosts
       - name: Add server to known_hosts
         run: |
           mkdir -p ~/.ssh
-          ssh-keyscan -p ${{ secrets.SSH_PORT }} -H ${{ secrets.SSH_HOST }} >> ~/.ssh/known_hosts
+          ssh-keyscan -p "${{ secrets.SSH_PORT }}" -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Sync files to public_html without overwriting uploads
+      # 4. Mengirim file project ke public_html
+      # Folder uploads dan file penting server tidak dihapus
+      - name: Sync files to cPanel
         run: |
           rsync -avz --delete \
             --exclude='.git/' \
@@ -32,53 +39,69 @@ jobs:
             -e "ssh -p ${{ secrets.SSH_PORT }}" \
             ./ ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:/home/smartedu/public_html/
 
+      # 5. Memulihkan konfigurasi database cPanel
       - name: Restore cPanel DB config and permissions
         run: |
-          ssh -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} << 'EOF'
-            mkdir -p /home/smartedu/public_html/config /home/smartedu/public_html/uploads
+          ssh -p "${{ secrets.SSH_PORT }}" \
+            "${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}" <<'REMOTE'
+            mkdir -p /home/smartedu/public_html/config
+            mkdir -p /home/smartedu/public_html/uploads
 
-            cat << 'PHP' > /home/smartedu/public_html/config/database.php
-<?php
-if (!defined('BASEPATH')) {
-    define('BASEPATH', dirname(__DIR__));
-}
+            cat > /home/smartedu/public_html/config/database.php <<'PHP'
+          <?php
 
-$db_host = '${{ secrets.DB_HOST }}';
-$db_port = '3306';
-$db_name = '${{ secrets.DB_NAME }}';
-$db_user = '${{ secrets.DB_USER }}';
-$db_pass = '${{ secrets.DB_PASS }}';
+          if (!defined('BASEPATH')) {
+              define('BASEPATH', dirname(__DIR__));
+          }
 
-try {
-    $dsn = "mysql:host={$db_host};port={$db_port};dbname={$db_name};charset=utf8mb4";
-    $options = [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ];
-    $pdo = new PDO($dsn, $db_user, $db_pass, $options);
-} catch (PDOException $e) {
-    die("Koneksi Database Gagal: " . $e->getMessage());
-}
-PHP
+          $db_host = '${{ secrets.DB_HOST }}';
+          $db_port = '3306';
+          $db_name = '${{ secrets.DB_NAME }}';
+          $db_user = '${{ secrets.DB_USER }}';
+          $db_pass = '${{ secrets.DB_PASS }}';
 
-            cat << 'PHP' > /home/smartedu/public_html/config/koneksi.php
-<?php
-$host = "${{ secrets.DB_HOST }}";
-$user = "${{ secrets.DB_USER }}";
-$password = "${{ secrets.DB_PASS }}";
-$database = "${{ secrets.DB_NAME }}";
+          try {
+              $dsn = "mysql:host={$db_host};port={$db_port};dbname={$db_name};charset=utf8mb4";
 
-$conn = mysqli_connect($host, $user, $password, $database);
+              $options = [
+                  PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                  PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                  PDO::ATTR_EMULATE_PREPARES => false,
+              ];
 
-if (!$conn) {
-    die("Koneksi database gagal: " . mysqli_connect_error());
-}
+              $pdo = new PDO($dsn, $db_user, $db_pass, $options);
 
-mysqli_set_charset($conn, "utf8mb4");
-?>
-PHP
+          } catch (PDOException $e) {
+              error_log($e->getMessage());
+              die("Koneksi database gagal.");
+          }
 
-            chmod -R 755 /home/smartedu/public_html
+          PHP
+
+            cat > /home/smartedu/public_html/config/koneksi.php <<'PHP'
+          <?php
+
+          $host = '${{ secrets.DB_HOST }}';
+          $user = '${{ secrets.DB_USER }}';
+          $password = '${{ secrets.DB_PASS }}';
+          $database = '${{ secrets.DB_NAME }}';
+
+          $conn = mysqli_connect($host, $user, $password, $database);
+
+          if (!$conn) {
+              error_log(mysqli_connect_error());
+              die("Koneksi database gagal.");
+          }
+
+          mysqli_set_charset($conn, "utf8mb4");
+
+          PHP
+
+            # Mengatur permission folder dan file
+            find /home/smartedu/public_html -type d -exec chmod 755 {} \;
+            find /home/smartedu/public_html -type f -exec chmod 644 {} \;
+
+            # Memberikan izin tulis pada folder uploads
             chmod -R 775 /home/smartedu/public_html/uploads
-          EOF
+
+          REMOTE
