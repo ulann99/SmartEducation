@@ -280,11 +280,12 @@ require_once BASEPATH . '/includes/navbar.php';
 
 <style>
 :root {
-    --siswa-primary: #98EDE1;
-    --siswa-primary-dark: #27877B;
-    --siswa-mint: #E8FDFF;
-    --siswa-text: #172B2A;
-    --siswa-border: #DCEAE8;
+    --se-primary: #98EDE1;
+    --se-secondary: #E8FDFF;
+    --se-dark: #173B38;
+    --se-accent: #258c80;
+    --se-accent-hover: #176f65;
+    --se-border: #d5e8e4;
 }
 
 /* =====================================

@@ -941,30 +941,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             font-size: 15px;
         }
 
-        .btn-register {
-            width: 100%;
-            min-height: 50px;
-            border: none;
-            border-radius: 12px;
-            background: var(se-accent);
-            color: #fff;
-            font-family: 'Poppins', sans-serif;
-            font-size: 15px;
-            font-weight: 700;
-            transition: .2s;
-        }
+       /* TOMBOL DAFTAR SEKARANG */
+.btn-register {
+    width: 100%;
+    min-height: 50px;
+    border: none;
+    border-radius: 12px;
 
-        .btn-register:hover:not(:disabled) {
-            background: var(se-accent-hover);
-            color: #fff;
-        }
+    /* Warna utama Smart Education */
+    background: #98EDE1;
+    color: #000000;
 
-       .btn-register:disabled {
-       background: #98EDE1;
-       color: #000000;
+    font-family: 'Poppins', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+
+    transition: all .2s ease;
+    cursor: pointer;
+}
+
+/* EFEK HOVER */
+.btn-register:hover:not(:disabled) {
+    background: #75DCCF;
+    color: #000000;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 140, 128, 0.15);
+}
+
+/* TAMPILAN KETIKA TOMBOL NONAKTIF */
+.btn-register:disabled {
+    background: #98EDE1;
+    color: #000000;
     opacity: 1;
     cursor: not-allowed;
-    }
+    box-shadow: none;
+    transform: none;
+}
 
         .login-link {
             text-align: center;
