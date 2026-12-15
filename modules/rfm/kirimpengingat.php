@@ -1,9 +1,5 @@
 
 <?php
-/**
- * PROSES PENGINGAT PEMBAYARAN INTERNAL
- * SMART EDUCATION PAREPARE
- */
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 
@@ -12,9 +8,6 @@ require_once BASEPATH . '/includes/rfm_helper.php';
 
 require_permission('rfm', 'manage');
 
-// ========================================
-// 1. HANYA MENERIMA PERMINTAAN POST
-// ========================================
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
@@ -36,9 +29,6 @@ if (
     exit;
 }
 
-// ========================================
-// 2. MENGAMBIL DATA DARI FORM
-// ========================================
 
 $id_siswa = filter_input(
     INPUT_POST,
@@ -48,9 +38,6 @@ $id_siswa = filter_input(
 
 $periode = rfm_normalize_period_key($_POST['periode'] ?? 'Semua Waktu');
 
-// ========================================
-// 4. VALIDASI ID SISWA
-// ========================================
 
 if (!$id_siswa || $id_siswa <= 0) {
 
@@ -71,26 +58,6 @@ if (!$id_siswa || $id_siswa <= 0) {
 }
 
 try {
-
-    // ========================================
-    // 5. MEMERIKSA DATA SISWA DAN TAGIHAN
-    // ========================================
-
-    /*
-     * Relasi:
-     *
-     * siswa.id_siswa
-     *      |
-     *      v
-     * pendaftaran.id_siswa
-     *      |
-     *      v
-     * pembayaran.id_pendaftaran
-     *
-     * Pembayaran berstatus Menunggu
-     * dianggap sebagai tagihan yang
-     * perlu mendapatkan pengingat.
-     */
 
     $sql = "
         SELECT
@@ -133,9 +100,6 @@ try {
         );
     }
 
-    // ========================================
-    // 6. MEMERIKSA TAGIHAN YANG MENUNGGU
-    // ========================================
 
     $jumlah_tagihan = (int) $data['jumlah_tagihan'];
 
@@ -159,9 +123,6 @@ try {
         exit;
     }
 
-    // ========================================
-    // 7. MENYIAPKAN PESAN PENGINGAT
-    // ========================================
 
     $judul = 'Pengingat Pembayaran';
 
@@ -180,10 +141,6 @@ try {
         ) .
         '. Silakan periksa dan selesaikan pembayaran ' .
         'melalui sistem Smart Education.';
-
-    // ========================================
-    // 8. MENYIMPAN NOTIFIKASI INTERNAL & RIWAYAT PENGINGAT
-    // ========================================
 
     $eventKey = 'rfm_remind_' . $id_siswa . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(2));
 
@@ -232,10 +189,6 @@ try {
         'id_notifikasi'           => $idNotifikasiSaved ? (int)$idNotifikasiSaved : null,
     ]);
 
-    // ========================================
-    // 9. PESAN BERHASIL
-    // ========================================
-
     set_flash(
         'success',
         'Pengingat pembayaran berhasil disimpan sebagai notifikasi internal pada akun Siswa/Orang Tua dan dicatat ke riwayat tindakan untuk ' .
@@ -245,10 +198,6 @@ try {
 
 } catch (Throwable $e) {
 
-    // ========================================
-    // 10. MENANGANI KESALAHAN
-    // ========================================
-
     set_flash(
         'danger',
         'Gagal membuat pengingat: ' .
@@ -256,10 +205,6 @@ try {
     );
 
 }
-
-// ========================================
-// 11. KEMBALI KE HALAMAN ANALISIS RFM
-// ========================================
 
 header(
     'Location: ' .

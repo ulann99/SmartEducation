@@ -48,9 +48,9 @@ require_once $root . '/includes/navbar.php';
 
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h3 class="fw-bold mb-1" style="color:#000000;font-size:22px;">Pusat Notifikasi</h3>
+            <h3 class="fw-bold mb-1" style="color:#000000;font-size:22px;"></h3>
             <p class="text-muted mb-0" style="font-size:13px;">
-                Pantau seluruh pemberitahuan aktivitas sistem sesuai hak akses akun Anda.
+            
             </p>
         </div>
 

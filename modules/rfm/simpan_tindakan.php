@@ -1,13 +1,4 @@
 <?php
-/**
- * SIMPAN TINDAKAN ADMIN & RIWAYAT TINDAK LANJUT ANALISIS RFM
- * SMART EDUCATION PAREPARE
- *
- * Catatan:
- * - Hanya mencatat tindakan Admin untuk segmen Pembayar Rutin & Berisiko serta pembaruan status.
- * - Tidak pernah mengubah skor atau segmentasi RFM secara manual.
- */
-
 define('BASEPATH', dirname(dirname(__DIR__)));
 
 require_once BASEPATH . '/config/helper.php';

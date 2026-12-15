@@ -1,28 +1,18 @@
-
 <?php
-/**
- * Footer Template
- * SMART EDUCATION PAREPARE
- */
-
 if (!defined('BASEPATH')) {
     define('BASEPATH', dirname(__DIR__));
 }
 
 require_once __DIR__ . '/../config/helper.php';
 
-// =====================================
-// NOTIFIKASI
-// =====================================
-
 $flash_message = $_SESSION['flash_message'] ?? null;
 $flash_type = $_SESSION['flash_type'] ?? 'success';
 
-// Hapus pesan setelah diambil agar tidak muncul berulang
+
 unset($_SESSION['flash_message']);
 unset($_SESSION['flash_type']);
 
-// Sesuaikan tipe notifikasi SweetAlert2
+
 $swal_icon = 'success';
 $swal_title = 'Berhasil!';
 
@@ -40,7 +30,7 @@ if ($flash_type === 'danger' || $flash_type === 'error') {
 
     </main>
 
-    <!-- Footer Copyright -->
+ 
     <footer class="py-3 px-4 bg-white border-top text-center text-muted small mt-auto">
         <div class="container-fluid d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
             <div>
@@ -58,7 +48,7 @@ if ($flash_type === 'danger' || $flash_type === 'error') {
     </footer>
 
 </div>
-</div> <!-- End .app-wrapper -->
+</div>
 
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>

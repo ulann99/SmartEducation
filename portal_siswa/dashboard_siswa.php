@@ -2820,8 +2820,8 @@ $notif_all_page_items = ($page === 'notifikasi')
 
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4" style="color:#000000;">
                 <div>
-                    <h1 class="fw-bold mb-1" style="font-size:21px;color:#000000;">Semua Notifikasi</h1>
-                    <p class="text-muted mb-0" style="font-size:12px;">Pemberitahuan pembayaran, pengingat tagihan, jadwal belajar, dan informasi paket belajar Anda.</p>
+                    <h1 class="fw-bold mb-1" style="font-size:21px;color:#000000;"></h1>
+                    <p class="text-muted mb-0" style="font-size:12px;"></p>
                 </div>
                 <?php if ($unread_notif_count > 0): ?>
                     <form method="POST" action="<?= e_siswa($project_url . '/modules/notifikasi/aksi.php') ?>">

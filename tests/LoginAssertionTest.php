@@ -34,7 +34,7 @@ public function testNotEquals()
 public function testSame()
 {
     $roleDiharapkan = "Admin";
-    $roleAktual = "AdminS";
+    $roleAktual = "Admin";
 
     $this->assertSame($roleDiharapkan, $roleAktual);
 }

@@ -1,13 +1,7 @@
-
 <?php
 ini_set('display_errors', '1');
 ini_set('display_startup_errors', '1');
 error_reporting(E_ALL);
-
-/**
- * ANALISIS RFM & SEGMENTASI SISWA
- * SMART EDUCATION PAREPARE
- */
 
 define('BASEPATH', dirname(dirname(__DIR__)));
 require_once BASEPATH . '/config/helper.php';
@@ -54,9 +48,7 @@ $search_siswa = trim($_GET['search'] ?? '');
 $req_page_rfm = (int)($_GET['page'] ?? 1);
 $per_page_rfm = 10;
 
-/* =====================================================
-   PEMETAAN NAMA SEGMENTASI
-===================================================== */
+/*PEMETAAN NAMA SEGMENTASI*/
 
 $segment_mapping = [
     'Champions'            => 'Pembayar Unggulan',
@@ -83,9 +75,7 @@ $segment_colors = [
     'Perlu Pengingat'         => '#e5a000',
 ];
 
-/* =====================================================
-   MENGAMBIL DATA RFM DAN TAGIHAN
-===================================================== */
+/* MENGAMBIL DATA RFM DAN TAGIHAN*/
 
 $whereRfm = " WHERE r.periode_analisis = :periode ";
 $rfmQueryParams = [':periode' => $periode];
@@ -222,9 +212,7 @@ $paketOpsiRfm = $pdo->query("
     ORDER BY FIELD(jenjang, 'TK', 'SD', 'SMP', 'SMA', 'Semua'), nama_paket ASC
 ")->fetchAll(PDO::FETCH_ASSOC);
 
-/* =====================================================
-   STATISTIK DAN GRAFIK
-===================================================== */
+/*STATISTIK DAN GRAFIK*/
 
 $sum_r = 0;
 $sum_f = 0;
@@ -277,9 +265,7 @@ require_once BASEPATH . '/includes/header.php';
 require_once BASEPATH . '/includes/sidebar.php';
 require_once BASEPATH . '/includes/navbar.php';
 
-/* =====================================================
-   DATA PERIODE ANALISIS
-===================================================== */
+/*DATA PERIODE ANALISIS*/
 
 $daftar_periode = [
     'Semua Waktu',
@@ -1492,9 +1478,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     MODAL PANDUAN RFM
-========================================= -->
+<!--MODAL PANDUAN RFM-->
 
 <div class="modal fade"
      id="modalPanduanRFM"
@@ -1580,9 +1564,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     MODAL KONFIRMASI PENGINGAT PEMBAYARAN
-========================================= -->
+<!--MODAL KONFIRMASI PENGINGAT PEMBAYARAN-->
 
 <div class="modal fade"
      id="modalKonfirmasiPengingat"
@@ -1754,9 +1736,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     MODAL PENAWARAN PERPANJANGAN (PEMBAYAR RUTIN)
-========================================= -->
+<!--MODAL PENAWARAN PERPANJANGAN (PEMBAYAR RUTIN)-->
 
 <div class="modal fade" id="modalPenawaranPerpanjangan" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -1861,9 +1841,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     MODAL TINDAK LANJUT SISWA BERISIKO
-========================================= -->
+<!--MODAL TINDAK LANJUT SISWA BERISIKO-->
 
 <div class="modal fade" id="modalTindakLanjutBerisiko" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -1969,9 +1947,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     MODAL RIWAYAT TINDAKAN & EVALUASI SISWA
-========================================= -->
+<!--MODAL RIWAYAT TINDAKAN & EVALUASI SISWA-->
 
 <div class="modal fade" id="modalRiwayatTindakan" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -2016,9 +1992,7 @@ $chart_values = array_values($segment_counts);
 </div>
 
 
-<!-- =========================================
-     JAVASCRIPT MODAL TINDAKAN & RIWAYAT RFM
-========================================= -->
+<!--JAVASCRIPT MODAL TINDAKAN & RIWAYAT RFM-->
 
 <script>
 window.RFM_STUDENT_DATA = <?= json_encode($rfmClientPayload ?? [], JSON_UNESCAPED_UNICODE) ?>;

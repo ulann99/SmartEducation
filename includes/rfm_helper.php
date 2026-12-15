@@ -1,8 +1,4 @@
 <?php
-/**
- * RFM Helper - Shared calculation logic
- * SMART EDUCATION PAREPARE
- */
 
 if (!function_exists('rfm_preset_periods')) {
     /**
@@ -20,9 +16,7 @@ if (!function_exists('rfm_preset_periods')) {
 }
 
 if (!function_exists('rfm_parse_date_ymd')) {
-    /**
-     * Memvalidasi tanggal format YYYY-MM-DD secara ketat.
-     */
+  
     function rfm_parse_date_ymd(?string $dateStr): ?DateTimeImmutable
     {
         if ($dateStr === null) {
@@ -59,7 +53,6 @@ if (!function_exists('rfm_resolve_period')) {
 
         $periode = trim($periode);
 
-        // Tangani format key rentang kustom "YYYY-MM-DD s/d YYYY-MM-DD"
         if (preg_match('/^(\d{4}-\d{2}-\d{2})\s+s\/d\s+(\d{4}-\d{2}-\d{2})$/', $periode, $m)) {
             $tanggal_awal  = $m[1];
             $tanggal_akhir = $m[2];
@@ -133,9 +126,7 @@ if (!function_exists('rfm_resolve_period')) {
 }
 
 if (!function_exists('rfm_normalize_period_key')) {
-    /**
-     * Memvalidasi string key periode yang disimpan di database (preset atau "YYYY-MM-DD s/d YYYY-MM-DD").
-     */
+   
     function rfm_normalize_period_key(?string $periode): string
     {
         $clean = trim((string)($periode ?? ''));
@@ -154,10 +145,7 @@ if (!function_exists('rfm_normalize_period_key')) {
 }
 
 if (!function_exists('rfm_score_recency')) {
-    /**
-     * Menghitung skor Recency (1-3):
-     * 0-30 hari => 3, 31-60 hari => 2, > 60 hari atau belum pernah membayar (null) => 1.
-     */
+    
     function rfm_score_recency(?int $recencyDays): int
     {
         if ($recencyDays === null) {
@@ -175,10 +163,7 @@ if (!function_exists('rfm_score_recency')) {
 }
 
 if (!function_exists('rfm_score_frequency')) {
-    /**
-     * Menghitung skor Frequency (1-3):
-     * >= 4 transaksi => 3, 2-3 transaksi => 2, 0-1 transaksi => 1.
-     */
+    
     function rfm_score_frequency(int $frequencyCount): int
     {
         if ($frequencyCount >= 4) {
@@ -236,7 +221,7 @@ if (!function_exists('rfm_calculate_monetary_scores')) {
         $minVal = $sorted[0];
         $maxVal = $sorted[$n - 1];
 
-        // Kasus 1 pembayar atau seluruh pembayar memiliki nominal identik
+
         if ($n === 1 || abs($maxVal - $minVal) < 0.005) {
             foreach ($payingAmounts as $key => $_) {
                 $scores[$key] = 2;
@@ -244,7 +229,7 @@ if (!function_exists('rfm_calculate_monetary_scores')) {
             return $scores;
         }
 
-        // Bangun peta skor per nilai nominal unik dengan midpoint-rank tertile
+
         $scoreByAmountKey = [];
         $i = 0;
         while ($i < $n) {
@@ -255,7 +240,7 @@ if (!function_exists('rfm_calculate_monetary_scores')) {
                 $j++;
             }
 
-            // L = $i, R = $j (0-based)
+
             $numerator = 3 * ($i + $j + 1);
             if ($numerator <= 2 * $n) {
                 $scoreByAmountKey[$valKey] = 1;
@@ -278,10 +263,7 @@ if (!function_exists('rfm_calculate_monetary_scores')) {
 }
 
 if (!function_exists('rfm_determine_segment')) {
-    /**
-     * Menentukan segmentasi siswa berdasarkan Total Skor RFM (rentang 3-9):
-     * 8-9 => Pembayar Rutin, 5-7 => Perlu Pengingat, 3-4 => Berisiko.
-     */
+    
     function rfm_determine_segment(int $totalScore): string
     {
         if ($totalScore >= 8) {
@@ -317,7 +299,6 @@ if (!function_exists('recalculate_rfm')) {
         $endDate    = $resolved['end_date'];
         $todayDate  = $resolved['today'];
 
-        // Pastikan seluruh komponen R, F, M memakai periode yang sama dan tidak menghitung transaksi masa depan
         $effectiveEndDate = ($endDate <= $todayDate) ? $endDate : $todayDate;
 
         $sql = "
@@ -441,10 +422,7 @@ if (!function_exists('recalculate_rfm')) {
 }
 
 if (!function_exists('rfm_sync_all_periods')) {
-    /**
-     * Menyinkronkan ulang 'Semua Waktu' serta seluruh periode standar yang sudah ada
-     * di tabel analisis_rfm ketika terjadi perubahan data pembayaran.
-     */
+
     function rfm_sync_all_periods(PDO $pdo): void
     {
         $periodsToSync = ['Semua Waktu'];
@@ -462,10 +440,7 @@ if (!function_exists('rfm_sync_all_periods')) {
 }
 
 if (!function_exists('rfm_record_action')) {
-    /**
-     * Menyimpan riwayat tindakan Admin pada segmentasi RFM ke tabel rfm_tindak_lanjut.
-     * Tidak pernah mengubah skor RFM di analisis_rfm.
-     */
+    
     function rfm_record_action(PDO $pdo, array $data): int
     {
         $stmt = $pdo->prepare("
@@ -527,9 +502,7 @@ if (!function_exists('rfm_record_action')) {
 }
 
 if (!function_exists('rfm_update_action_status')) {
-    /**
-     * Memperbarui status dan hasil komunikasi/catatan pada tindakan RFM yang sudah tercatat.
-     */
+   
     function rfm_update_action_status(
         PDO $pdo,
         int $id_tindak_lanjut,
@@ -601,12 +574,7 @@ if (!function_exists('rfm_get_student_actions_map')) {
 }
 
 if (!function_exists('rfm_get_student_evaluations_map')) {
-    /**
-     * Evaluasi hasil tindakan RFM per siswa berdasarkan data pembayaran & pendaftaran nyata di database:
-     * 1. Apakah siswa kembali melakukan pembayaran setelah diberikan pengingat / tindak lanjut.
-     * 2. Apakah siswa melanjutkan paket belajarnya.
-     * 3. Ringkasan status tindak lanjut terbaru.
-     */
+
     function rfm_get_student_evaluations_map(PDO $pdo, array $studentIds, array $actionsByStudent): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $studentIds), fn($v) => $v > 0)));
@@ -616,7 +584,6 @@ if (!function_exists('rfm_get_student_evaluations_map')) {
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
 
-        // Ambil status siswa & pendaftaran aktif/terbaru
         $stmtReg = $pdo->prepare("
             SELECT
                 s.id_siswa,
@@ -646,7 +613,7 @@ if (!function_exists('rfm_get_student_evaluations_map')) {
             }
         }
 
-        // Ambil seluruh pembayaran berhasil untuk siswa terkait
+    
         $stmtPay = $pdo->prepare("
             SELECT
                 pb.id_pembayaran,
@@ -696,7 +663,7 @@ if (!function_exists('rfm_get_student_evaluations_map')) {
                 }
             }
 
-            // Evaluasi 1: Pembayaran kembali setelah tindakan (pengingat atau tindak lanjut)
+    
             $bayarKembaliCount = 0;
             $bayarKembaliTotal = 0.0;
             $bayarKembaliTerakhir = null;
@@ -718,7 +685,6 @@ if (!function_exists('rfm_get_student_evaluations_map')) {
                 }
             }
 
-            // Evaluasi 2: Kelanjutan paket belajar
             $paketAktifList = [];
             $paketBaruSetelahTindakan = null;
             $firstTs = $earliestAction ? strtotime((string)$earliestAction['tanggal_tindakan']) : 0;
