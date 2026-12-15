@@ -43,11 +43,29 @@ if (empty($paketList)) {
             'harga' => 200000,
             'deskripsi' => 'Pendampingan 2 mata pelajaran inti sekolah dasar untuk memperkuat pemahaman konsep dan latihan soal.',
         ],
+         [
+            'nama_paket' => 'Paket 3 Mapel SD',
+            'jenjang' => 'SD',
+            'harga' => 310000,
+            'deskripsi' => 'Pendampingan 3 mata pelajaran inti sekolah dasar untuk memperkuat pemahaman konsep dan latihan soal.',
+        ],
         [
             'nama_paket' => 'Paket 3 Mapel SMP',
             'jenjang' => 'SMP',
             'harga' => 380000,
             'deskripsi' => 'Bimbingan terstruktur 3 mata pelajaran tingkat SMP bersama tutor berpengalaman.',
+        ],
+        [
+            'nama_paket' => 'Paket 2 Mapel SMP',
+            'jenjang' => 'SMP',
+            'harga' => 225000,
+            'deskripsi' => 'Bimbingan terstruktur 2 mata pelajaran tingkat SMP bersama tutor berpengalaman.',
+        ],
+        [
+            'nama_paket' => 'Paket Privat SMP',
+            'jenjang' => 'SMP',
+            'harga' => 395000,
+            'deskripsi' => 'Pendampingan belajar lebih personal sesuai tempo dan kebutuhan belajar siswa.',
         ],
         [
             'nama_paket' => 'Paket 3 Mapel SMA',
@@ -56,10 +74,22 @@ if (empty($paketList)) {
             'deskripsi' => 'Pendalaman materi SMA dan persiapan ujian sekolah dengan metode pembelajaran terarah.',
         ],
         [
+            'nama_paket' => 'Paket 2 Mapel SMA',
+            'jenjang' => 'SMA',
+            'harga' => 290000,
+            'deskripsi' => 'Pendalaman materi SMA dan persiapan ujian sekolah dengan metode pembelajaran terarah.',
+        ],
+        [
             'nama_paket' => 'Paket Privat SD',
             'jenjang' => 'SD',
             'harga' => 340000,
             'deskripsi' => 'Pendampingan belajar lebih personal sesuai tempo dan kebutuhan belajar siswa.',
+        ],
+        [
+            'nama_paket' => 'Paket Privat Plus SD',
+            'jenjang' => 'SD',
+            'harga' => 380000,
+            'deskripsi' => 'Pendampingan belajar lebih personal sesuai tempo dan kebutuhan belajar siswa berkebutuhan khusus.',
         ],
         [
             'nama_paket' => 'Paket Anak Sholeh',

@@ -1051,6 +1051,66 @@ require_once $root . '/includes/navbar.php';
     .tutor-filter .btn-filter, .tutor-filter .btn-reset { flex: 1 1 auto; justify-content: center; }
 }
 
+
+/* PILIHAN HARI MENGAJAR — RAPI DAN SEJAJAR */
+.tutor-days {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    margin-top: 2px;
+}
+
+.tutor-day-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    margin: 0;
+    padding: 7px 12px;
+    border: 1px solid #dcece8;
+    border-radius: 9px;
+    background: #f8fcfb;
+    color: #254b45;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+}
+
+.tutor-day-option:hover {
+    border-color: #98dcd1;
+    background: #effbf8;
+}
+
+.tutor-day-option .form-check-input {
+    float: none;
+    flex: 0 0 17px;
+    width: 17px;
+    height: 17px;
+    margin: 0 !important;
+    cursor: pointer;
+}
+
+.tutor-day-option .form-check-input:checked {
+    background-color: #258879;
+    border-color: #258879;
+}
+
+@media (max-width: 576px) {
+    .tutor-days {
+        gap: 7px;
+    }
+
+    .tutor-day-option {
+        min-height: 38px;
+        padding: 7px 10px;
+        font-size: 12px;
+    }
+}
+
 </style>
 
 <div class="tutor-page">
@@ -1356,7 +1416,7 @@ require_once $root . '/includes/navbar.php';
                                 required
                             >
                             <div class="invalid-feedback">NIP Tutor wajib berupa angka (0–9) sepanjang 4–20 digit.</div>
-                            <small class="text-muted d-block mt-1 tutor-nip-hint">Hanya angka 0–9 (4–20 digit). Angka 0 di awal tetap tersimpan.</small>
+                            
                         </div>
 
                         <div class="col-md-6">
@@ -1416,15 +1476,15 @@ require_once $root . '/includes/navbar.php';
 
                         <div class="col-12">
                             <label class="form-label">Hari Tersedia Mengajar <span class="text-danger">*</span></label>
-                            <div class="d-flex flex-wrap gap-2">
+                            <div class="tutor-days">
                                 <?php foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as $hOp): ?>
-                                    <label class="form-check form-check-inline m-0 px-2 py-1 border rounded bg-light small">
-                                        <input class="form-check-input me-1" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" checked>
+                                    <label class="tutor-day-option">
+                                        <input class="form-check-input" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" checked>
                                         <span><?= $hOp; ?></span>
                                     </label>
                                 <?php endforeach; ?>
                             </div>
-                            <small class="text-muted">Digunakan oleh CSP penjadwalan otomatis &amp; validasi bentrok.</small>
+                            
                         </div>
 
                         <div class="col-md-6">
@@ -1536,7 +1596,7 @@ require_once $root . '/includes/navbar.php';
                                 required
                             >
                             <div class="invalid-feedback">NIP Tutor wajib berupa angka (0–9) sepanjang 4–20 digit.</div>
-                            <small class="text-muted d-block mt-1 tutor-nip-hint">Hanya angka 0–9 (4–20 digit). Angka 0 di awal tetap tersimpan.</small>
+                            
                         </div>
 
                         <div class="col-md-6">
@@ -1613,10 +1673,10 @@ require_once $root . '/includes/navbar.php';
                         ?>
                         <div class="col-12">
                             <label class="form-label">Hari Tersedia Mengajar *</label>
-                            <div class="d-flex flex-wrap gap-2">
+                            <div class="tutor-days">
                                 <?php foreach (['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as $hOp): ?>
-                                    <label class="form-check form-check-inline m-0 px-2 py-1 border rounded bg-light small">
-                                        <input class="form-check-input me-1" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" <?= in_array($hOp, $tHariArr, true) ? 'checked' : ''; ?>>
+                                    <label class="tutor-day-option">
+                                        <input class="form-check-input" type="checkbox" name="hari_tersedia[]" value="<?= $hOp; ?>" <?= in_array($hOp, $tHariArr, true) ? 'checked' : ''; ?>>
                                         <span><?= $hOp; ?></span>
                                     </label>
                                 <?php endforeach; ?>

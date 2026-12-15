@@ -338,11 +338,11 @@ require_once BASEPATH . '/includes/navbar.php';
 
 <style>
 :root {
-    --siswa-primary: #98EDE1;
-    --siswa-primary-dark: #27877B;
-    --siswa-mint: #E8FDFF;
-    --siswa-text: #172B2A;
-    --siswa-border: #DCEAE8;
+    siswa-primary: #98EDE1;
+    siswa-primary-dark: #27877B;
+    siswa-mint: #E8FDFF;
+    siswa-text: #172B2A;
+    siswa-border: #DCEAE8;
 }
 
 /* =====================================
@@ -371,8 +371,8 @@ require_once BASEPATH . '/includes/navbar.php';
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--siswa-mint);
-    color: var(--siswa-primary-dark);
+    background: var(siswa-mint);
+    color: var(siswa-primary-dark);
     border-radius: 10px;
 }
 
@@ -636,7 +636,7 @@ require_once BASEPATH . '/includes/navbar.php';
 .siswa-modal-header {
     padding: 16px 20px;
     border-bottom: 1px solid #D9F0ED;
-    background: var(--siswa-mint);
+    background: var(siswa-mint);
     color: #20483F;
 }
 
@@ -740,8 +740,7 @@ require_once BASEPATH . '/includes/navbar.php';
 
 /* Batasi tinggi modal agar tidak memenuhi halaman */
 .modal[id^="modalDetailSiswa"] .modal-content {
-    max-height: 90vh;
-    max-height: 90dvh;
+    max-height: calc(100vh - 40px);
     display: flex;
     flex-direction: column;
     border-radius: 15px;
@@ -757,8 +756,6 @@ require_once BASEPATH . '/includes/navbar.php';
 .modal[id^="modalDetailSiswa"] .modal-body {
     padding: 12px 18px;
     overflow-y: auto;
-    overscroll-behavior: contain;
-    min-height: 0;
     flex: 1 1 auto;
 }
 
@@ -1916,7 +1913,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
     max-width: 100% !important;
     margin-left: 0 !important;
     margin-right: 0 !important;
-    overflow: visible !important;
+    overflow: hidden;
 }
 
 .siswa-table-card > .table-responsive {
@@ -2195,9 +2192,9 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 </style>
 
 
-<!-- =====================================
+<! =====================================
      HEADER HALAMAN
-===================================== -->
+===================================== >
 
 <div class="page-header siswa-page-header">
 
@@ -2220,9 +2217,9 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
 </div>
 
-<!-- =====================================
+<! =====================================
      PENCARIAN DAN FILTER
-===================================== -->
+===================================== >
 
 <div class="card mb-4 border-0 shadow-sm siswa-filter-card">
 
@@ -2305,10 +2302,10 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
 </div>
 
-<!-- =====================================
+<! =====================================
      TABEL DATA SISWA — RINGKAS
      Informasi rinci tersedia melalui tombol Detail.
-===================================== -->
+===================================== >
 
 <div class="card shadow-sm border-0 siswa-table-card">
     <div class="card-header bg-white d-flex justify-content-between align-items-center">
@@ -2453,7 +2450,6 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                                 type="button"
                                                 class="btn btn-siswa-action-menu dropdown-toggle"
                                                 data-bs-toggle="dropdown"
-                                                data-bs-popper-config='{"strategy":"fixed"}'
                                                 aria-expanded="false"
                                                 aria-label="Kelola <?= siswa_e($s['nama_lengkap']); ?>"
                                             >
@@ -2522,15 +2518,15 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
     <?php endif; ?>
 </div>
 
-<!-- =====================================
+<! =====================================
      MODAL DETAIL, EDIT, DAN STATUS
-===================================== -->
+===================================== >
 
 <?php foreach ($siswa_list as $s): ?>
 
     <?php $id = (int)$s['id_siswa']; ?>
 
-    <!-- MODAL DETAIL -->
+    <! MODAL DETAIL >
 
     <div
         class="modal fade"
@@ -2849,7 +2845,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
     </div>
 
-    <!-- MODAL EDIT -->
+    <! MODAL EDIT >
     <?php if ($can_manage_siswa): ?>
 
     <div
@@ -3268,7 +3264,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 
     </div>
 
-    <!-- MODAL UBAH STATUS SISWA -->
+    <! MODAL UBAH STATUS SISWA >
 
     <?php $isAktif = (($s['status_siswa'] ?? 'Aktif') === 'Aktif'); ?>
 
@@ -3408,7 +3404,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
     </div>
 
     <?php if (!empty($regsDet)): ?>
-    <!-- MODAL VERIFIKASI PENDAFTARAN & PENEMPATAN KELAS -->
+    <! MODAL VERIFIKASI PENDAFTARAN & PENEMPATAN KELAS >
     <?php
     // Prioritaskan pendaftaran Menunggu sebagai pilihan awal saat membuka modal verifikasi
     $defaultRegVerif = $regsDet[0];
@@ -3565,9 +3561,9 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
 <?php endforeach; ?>
 
 <?php if ($can_manage_siswa): ?>
-<!-- =====================================
+<! =====================================
      MODAL TAMBAH SISWA
-===================================== -->
+===================================== >
 
 <div
     class="modal fade"
@@ -3871,7 +3867,7 @@ body .content-body .card.mb-4.siswa-filter-card .siswa-filter-form .siswa-filter
                                     disabled
                                     required>
 
-                                <option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>
+                                <option value=""> Pilih Jenjang Pendidikan Terlebih Dahulu </option>
 
                             </select>
                             <small class="text-muted" id="tambah_paket_note">Paket belajar otomatis menyesuaikan jenjang pendidikan siswa.</small>
@@ -4075,7 +4071,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const noteEl = document.getElementById(selectEl.id === 'tambah_id_paket' ? 'tambah_paket_note' : '');
 
         if (!jenjangVal) {
-            selectEl.innerHTML = '<option value="">-- Pilih Jenjang Pendidikan Terlebih Dahulu --</option>';
+            selectEl.innerHTML = '<option value=""> Pilih Jenjang Pendidikan Terlebih Dahulu </option>';
             selectEl.disabled = true;
             if (wrap) wrap.classList.add('d-none');
             if (jadwalSelect) jadwalSelect.innerHTML = '';
@@ -4096,14 +4092,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (items.length === 0) {
                 const emptyOpt = document.createElement('option');
                 emptyOpt.value = '';
-                emptyOpt.textContent = '-- Paket untuk Jenjang ' + jenjangVal + ' Belum Tersedia --';
+                emptyOpt.textContent = ' Paket untuk Jenjang ' + jenjangVal + ' Belum Tersedia ';
                 selectEl.appendChild(emptyOpt);
                 selectEl.disabled = true;
                 if (noteEl) noteEl.textContent = 'Paket belajar untuk jenjang ' + jenjangVal + ' belum tersedia.';
             } else {
                 const defOpt = document.createElement('option');
                 defOpt.value = '';
-                defOpt.textContent = '-- Pilih Paket Belajar (' + jenjangVal + ') --';
+                defOpt.textContent = ' Pilih Paket Belajar (' + jenjangVal + ') ';
                 selectEl.appendChild(defOpt);
                 items.forEach(function (pk) {
                     const o = document.createElement('option');
@@ -4294,20 +4290,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 regSel.value = idP;
                 applyVerifRegSelection(idS, idP);
             }
-            const showVerifModal = function () {
-                if (verifEl) {
-                    bootstrap.Modal.getOrCreateInstance(verifEl).show();
-                }
-            };
-            if (detailEl && detailEl.classList.contains('show')) {
+            if (detailEl) {
                 const inst = bootstrap.Modal.getInstance(detailEl);
-                if (inst) {
-                    detailEl.addEventListener('hidden.bs.modal', showVerifModal, { once: true });
-                    inst.hide();
-                    return;
-                }
+                if (inst) inst.hide();
             }
-            showVerifModal();
+            if (verifEl) {
+                setTimeout(function () {
+                    bootstrap.Modal.getOrCreateInstance(verifEl).show();
+                }, 180);
+            }
         });
     });
 
@@ -4360,7 +4351,7 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 <?php if ($can_manage_siswa): ?>
-<!-- MODAL TAMBAH PAKET BELAJAR UNTUK SISWA EKSISTING -->
+<! MODAL TAMBAH PAKET BELAJAR UNTUK SISWA EKSISTING >
 <div class="modal fade" id="modalTambahPaketSiswaModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -4380,13 +4371,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     <div class="mb-3">
                         <label class="form-label">Pilih Paket Belajar *</label>
                         <select name="id_paket" id="tp_id_paket" class="form-select" required>
-                            <option value="">-- Memuat Paket Sesuai Jenjang --</option>
+                            <option value=""> Memuat Paket Sesuai Jenjang </option>
                         </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Jadwal Kelas (Opsional)</label>
                         <select name="id_jadwal" id="tp_id_jadwal" class="form-select">
-                            <option value="">-- Pilih Paket Terlebih Dahulu --</option>
+                            <option value=""> Pilih Paket Terlebih Dahulu </option>
                         </select>
                     </div>
                     <div class="row g-2 mb-3">

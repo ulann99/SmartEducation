@@ -397,6 +397,70 @@ require_once BASEPATH . '/includes/navbar.php';
         padding: 0 !important;
     }
 }
+
+
+/* FILTER BULAN, TAHUN, DAN GENERATE - TETAP SEJAJAR */
+.schedule-month-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: nowrap;
+    margin: 0;
+    min-width: 0;
+}
+
+.schedule-month-toolbar select[name="bulan"] {
+    width: 145px;
+    min-width: 145px;
+    height: 42px;
+    flex: 0 0 145px;
+    border-radius: 9px;
+    font-size: 13px;
+}
+
+.schedule-month-toolbar select[name="tahun"] {
+    width: 95px;
+    min-width: 95px;
+    height: 42px;
+    flex: 0 0 95px;
+    border-radius: 9px;
+    font-size: 13px;
+}
+
+.schedule-month-toolbar .btn-schedule {
+    min-height: 42px;
+    padding: 9px 14px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+@media (max-width: 576px) {
+    .schedule-month-toolbar {
+        width: 100%;
+        justify-content: flex-start;
+        overflow-x: auto;
+        padding-bottom: 4px;
+    }
+
+    .schedule-month-toolbar select[name="bulan"] {
+        width: 120px;
+        min-width: 120px;
+        flex-basis: 120px;
+    }
+
+    .schedule-month-toolbar select[name="tahun"] {
+        width: 82px;
+        min-width: 82px;
+        flex-basis: 82px;
+    }
+
+    .schedule-month-toolbar .btn-schedule {
+        font-size: 11px;
+        padding: 9px 11px;
+    }
+}
+
 </style>
 
 <div class="schedule-page">
@@ -408,7 +472,7 @@ require_once BASEPATH . '/includes/navbar.php';
             <h2><i></i></h2>
             <p></p>
         </div>
-        <form method="GET" action="" class="d-flex align-items-center gap-2 flex-wrap">
+        <form method="GET" action="" class="schedule-month-toolbar">
             <select name="bulan" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
                 <?php foreach ($monthsId as $mNum => $mLbl): ?>
                     <option value="<?= (int)$mNum; ?>" <?= $calMonth === (int)$mNum ? 'selected' : ''; ?>><?= htmlspecialchars($mLbl, ENT_QUOTES, 'UTF-8'); ?></option>
@@ -593,7 +657,7 @@ require_once BASEPATH . '/includes/navbar.php';
     <?php
     echo jadwal_render_monthly_calendar($calYear, $calMonth, $calendar_rows, [
         'title'        => "Kalender Jadwal Bulanan — {$calMonthName} {$calYear}",
-        'subtitle'     => 'Kolom Senin–Minggu. Klik jadwal untuk detail lengkap; Admin dapat mengubah jadwal dengan validasi bentrok.',
+        'subtitle'     => 'Klik jadwal untuk detail lengkap',
         'prev_url'     => $prevCalUrl,
         'next_url'     => $nextCalUrl,
         'can_manage'   => $can_manage_jadwal,

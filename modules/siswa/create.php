@@ -270,9 +270,9 @@ try {
     // Mulai transaksi
     $pdo->beginTransaction();
 
-    // ------------------------------------
+    // 
     // 1. PERIKSA PAKET BELAJAR
-    // ------------------------------------
+    // 
 
     $stmt_paket = $pdo->prepare("
         SELECT id_paket, nama_paket, jenjang
@@ -326,9 +326,9 @@ try {
         }
     }
 
-    // ------------------------------------
+    // 
     // 2. CEK DUPLIKASI & SIMPAN DATA SISWA
-    // ------------------------------------
+    // 
     $stmt_dup = $pdo->prepare("
         SELECT id_siswa, kode_siswa
         FROM siswa
@@ -413,9 +413,9 @@ try {
 
     $id_siswa = (int)$pdo->lastInsertId();
 
-    // ------------------------------------
+    // 
     // 3. SIMPAN DATA ORANG TUA
-    // ------------------------------------
+    // 
 
     $stmt_orang_tua = $pdo->prepare("
         INSERT INTO orang_tua (
@@ -444,16 +444,16 @@ try {
         ':no_hp_ibu' => $no_hp_ibu
     ]);
 
-    // ------------------------------------
+    // 
     // 4. BUAT NOMOR REGISTRASI (REG001...)
-    // ------------------------------------
+    // 
 
     $nomor_registrasi = generate_entity_code($pdo, 'pendaftaran');
     $periode_daftar = substr((string)$tanggal_pendaftaran, 0, 7) ?: date('Y-m');
 
-    // ------------------------------------
+    // 
     // 5. SIMPAN DATA PENDAFTARAN
-    // ------------------------------------
+    // 
 
     $stmt_pendaftaran = $pdo->prepare("
         INSERT INTO pendaftaran (
@@ -502,9 +502,9 @@ try {
 
     $id_pendaftaran = (int)$pdo->lastInsertId();
 
-    // ------------------------------------
+    // 
     // 5b. BUAT TAGIHAN PENDAFTARAN AWAL
-    // ------------------------------------
+    // 
 
     $kode_tagihan = 'INV-REG-' . str_pad((string)$id_pendaftaran, 4, '0', STR_PAD_LEFT);
     $stmt_tagihan = $pdo->prepare("
@@ -552,9 +552,9 @@ try {
         'modules/pendaftaran/index.php'
     );
 
-    // ------------------------------------
+    // 
     // 6. SIMPAN SEMUA PERUBAHAN
-    // ------------------------------------
+    // 
 
     $pdo->commit();
 

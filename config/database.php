@@ -1,8 +1,4 @@
 <?php
-/**
- * Database Configuration
- * SMART EDUCATION PAREPARE
- */
 
 if (!defined('BASEPATH')) {
     define('BASEPATH', dirname(__DIR__));

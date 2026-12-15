@@ -688,32 +688,7 @@ require_once BASEPATH . '/includes/navbar.php';
 
 <!-- FORM PEMILIHAN BULAN, TAHUN & GENERATOR CSP -->
 <div class="card mb-4">
-    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-sliders me-2 text-mint"></i>Pengaturan Periode Penjadwalan Bulanan</h5>
-        <span class="badge-mint">
-            Periode Terpilih: <?= htmlspecialchars($monthName . ' ' . $selYear, ENT_QUOTES, 'UTF-8'); ?>
-            (<?= (int)$monthStats['total_aktif']; ?> sesi tersimpan)
-        </span>
-    </div>
     <div class="card-body">
-        <?php if ($monthStats['total_aktif'] > 0): ?>
-            <div class="alert alert-info border-0 mb-3 small">
-                <i class="bi bi-info-circle-fill me-1"></i>
-                Bulan <strong><?= htmlspecialchars($monthName . ' ' . $selYear); ?></strong> sudah memiliki
-                <strong><?= (int)$monthStats['total_aktif']; ?> sesi</strong> jadwal aktif di database
-                (<?= (int)$monthStats['total_csp']; ?> CSP, <?= (int)$monthStats['total_manual']; ?> Manual).
-                Pilih mode <em>Jadwalkan Kelas Belum Terjadwal</em> jika ingin menjaga jadwal yang sudah ada tanpa menimpanya.
-            </div>
-        <?php endif; ?>
-
-        <?php if ($monthStats['legacy_null'] > 0): ?>
-            <div class="alert alert-warning border-0 mb-3 small">
-                <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                Terdapat <strong><?= (int)$monthStats['legacy_null']; ?> jadwal mingguan lama</strong> tanpa tanggal kalender spesifik.
-                Anda dapat mengonfirmasi pembersihan/migrasi jadwal lama tersebut saat menyimpan jadwal bulanan.
-            </div>
-        <?php endif; ?>
-
         <form method="POST" action="" class="row g-3 align-items-end">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_jadwal_csp'], ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="generate_preview" value="1">

@@ -734,7 +734,7 @@ require_once BASEPATH . '/includes/navbar.php';
                             class="form-select"
                             required>
 
-                        <option value="">-- Pilih Siswa --</option>
+                        <option value="">Pilih Siswa</option>
 
                         <?php foreach ($siswa_list as $s): ?>
                             <option value="<?= (int)$s['id_siswa'] ?>">

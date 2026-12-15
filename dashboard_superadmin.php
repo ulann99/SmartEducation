@@ -1,606 +1,921 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-if (!defined("BASEPATH")) {
-    define("BASEPATH", __DIR__);
-}
-require_once __DIR__ . "/config/helper.php";
-require_once __DIR__ . "/config/koneksi.php";
+session_start();
+require_once "config/koneksi.php";
 
 // ==========================================
 // KEAMANAN HALAMAN
 // ==========================================
-require_roles(["superadmin"]);
+
+if (!isset($_SESSION["login"]) || $_SESSION["login"] !== true) {
+    header("Location: modules/auth/login.php");
+    exit;
+}
+
+if (($_SESSION["role"] ?? "") !== "superadmin") {
+    header("Location: dashboard.php");
+    exit;
+}
 
 $nama = $_SESSION["nama_lengkap"] ?? "Super Administrator";
-$current_page = "dashboard";
-$page_title = "Dashboard Super Admin";
+$inisial = strtoupper(substr($nama, 0, 1));
 
 // ==========================================
-// STATISTIK SISTEM AKTUAL DARI DATABASE
+// MENGHITUNG JUMLAH PENGGUNA BERDASARKAN ROLE
 // ==========================================
-global $pdo;
 
-$userStats = $pdo->query("
-    SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN role = 'superadmin' THEN 1 ELSE 0 END) AS superadmin,
-        SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS admin,
-        SUM(CASE WHEN role IN ('siswa', 'siswa_orang_tua') THEN 1 ELSE 0 END) AS siswa_ortu
-    FROM users
-")->fetch(PDO::FETCH_ASSOC) ?: [];
+$totalPengguna = 0;
+$totalAdmin = 0;
+$totalSiswa = 0;
+$totalSuperAdmin = 0;
 
-$totalPengguna   = (int)($userStats['total'] ?? 0);
-$totalSuperAdmin = (int)($userStats['superadmin'] ?? 0);
-$totalAdmin      = (int)($userStats['admin'] ?? 0);
-$totalSiswaAkun  = (int)($userStats['siswa_ortu'] ?? 0);
+$queryPengguna = mysqli_query(
+    $conn,
+    "SELECT role, COUNT(*) AS total
+     FROM users
+     GROUP BY role"
+);
 
-$statSiswaTotal = (int)$pdo->query("SELECT COUNT(*) FROM siswa")->fetchColumn();
-$statSiswaAktif = (int)$pdo->query("SELECT COUNT(*) FROM siswa WHERE status_siswa = 'Aktif'")->fetchColumn();
+if ($queryPengguna) {
+    while ($row = mysqli_fetch_assoc($queryPengguna)) {
 
-$statKelasTotal = (int)$pdo->query("SELECT COUNT(*) FROM kelas")->fetchColumn();
-$statKelasAktif = (int)$pdo->query("SELECT COUNT(*) FROM kelas WHERE status_kelas = 'Aktif'")->fetchColumn();
+        $role = strtolower(trim($row["role"] ?? ""));
+        $jumlah = (int)$row["total"];
 
-$statTutorTotal = (int)$pdo->query("SELECT COUNT(*) FROM tutor")->fetchColumn();
-$statTutorAktif = (int)$pdo->query("SELECT COUNT(*) FROM tutor WHERE status_tutor = 'Aktif'")->fetchColumn();
+        $totalPengguna += $jumlah;
 
-$finSA                  = get_financial_summary($pdo);
-$statPembayaranBerhasil = $finSA['total_pembayaran_terverifikasi'];
-$statTransaksiBerhasil  = $finSA['cnt_berhasil'];
-$statPembayaranMenunggu = $finSA['cnt_menunggu'];
-$totalTagihanTunggakan  = $finSA['sisa_tagihan'];
-$cntTagihanBelumLunas   = $finSA['tagihan_belum_lunas_count'];
-
-// Aktivitas terbaru sistem dari database (maksimal 6 item)
-$aktivitasTerbaru = [];
-try {
-    $aktivitasTerbaru = $pdo->query("
-        SELECT tipe, judul, detail, status_label, waktu
-        FROM (
-            SELECT
-                'pembayaran' AS tipe,
-                CONCAT('Pembayaran ', pb.jenis_pembayaran) AS judul,
-                CONCAT(COALESCE(s.nama_lengkap, 'Siswa'), ' • ', FORMAT(pb.jumlah_bayar, 0, 'id_ID'), ' (', pb.metode_pembayaran, ')') AS detail,
-                pb.status_pembayaran AS status_label,
-                COALESCE(pb.created_at, TIMESTAMP(pb.tanggal_bayar)) AS waktu
-            FROM pembayaran pb
-            LEFT JOIN pendaftaran pd ON pd.id_pendaftaran = pb.id_pendaftaran
-            LEFT JOIN siswa s ON s.id_siswa = COALESCE(pb.id_siswa, pd.id_siswa)
-
-            UNION ALL
-
-            SELECT
-                'pendaftaran' AS tipe,
-                CONCAT('Pendaftaran ', pd.nomor_registrasi) AS judul,
-                CONCAT(s.nama_lengkap, ' • ', COALESCE(pk.nama_paket, 'Paket Belajar')) AS detail,
-                pd.status_pendaftaran AS status_label,
-                COALESCE(pd.created_at, TIMESTAMP(pd.tanggal_pendaftaran)) AS waktu
-            FROM pendaftaran pd
-            INNER JOIN siswa s ON s.id_siswa = pd.id_siswa
-            LEFT JOIN paket_belajar pk ON pk.id_paket = pd.id_paket
-
-            UNION ALL
-
-            SELECT
-                'pengguna' AS tipe,
-                CONCAT('Akun ', CASE u.role WHEN 'superadmin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin' ELSE 'Siswa' END) AS judul,
-                CONCAT(u.nama_lengkap, ' (@', u.username, ')') AS detail,
-                u.status AS status_label,
-                u.created_at AS waktu
-            FROM users u
-        ) AS log_aktivitas
-        ORDER BY waktu DESC
-        LIMIT 6
-    ")->fetchAll(PDO::FETCH_ASSOC);
-} catch (Throwable $e) {
-    error_log('Dashboard Super Admin activity query error: ' . $e->getMessage());
-    $aktivitasTerbaru = [];
+        if ($role === "admin") {
+            $totalAdmin = $jumlah;
+        } elseif ($role === "siswa") {
+            $totalSiswa = $jumlah;
+        } elseif ($role === "superadmin") {
+            $totalSuperAdmin = $jumlah;
+        }
+    }
 }
 
-require_once __DIR__ . "/includes/header.php";
-require_once __DIR__ . "/includes/sidebar.php";
-require_once __DIR__ . "/includes/navbar.php";
+// ==========================================
+// DATA GRAFIK PENGGUNA
+// ==========================================
+
+$labelRole = ["Super Admin", "Admin", "Siswa/Orang Tua"];
+
+$dataRole = [
+    $totalSuperAdmin,
+    $totalAdmin,
+    $totalSiswa
+];
+
+$labelJSON = json_encode($labelRole);
+$dataJSON = json_encode($dataRole);
+
 ?>
 
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Dashboard Super Admin - Smart Education</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
 <style>
-.sa-dashboard {
-    --sa-ink: #000000;
-    --sa-muted: #5a6c68;
-    --sa-border: #dcece8;
-    --sa-mint: #98EDE1;
-    --sa-soft: #E8FDFF;
-    --sa-accent: #287E72;
-    width: 100%;
-    max-width: 100%;
-    color: var(--sa-ink);
-    padding-bottom: 24px;
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: "Poppins", sans-serif;
 }
 
-.sa-welcome-card {
-    background: linear-gradient(120deg, #98EDE1 0%, #E8FDFF 100%);
-    border: 1px solid #bfeae2;
-    border-radius: 16px;
-    padding: 22px 24px;
-    margin-bottom: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 14px;
+:root {
+    primary: #98EDE1;
+    secondary: #E8FDFF;
+    dark: #173B38;
+    accent: #287E72;
+    text: #172B2A;
+    muted: #718582;
+    border: #E2EFEC;
+    shadow: 0 5px 22px rgba(33, 105, 93, .06);
 }
 
-.sa-welcome-card h2 {
-    margin: 0 0 4px;
-    color: #000000;
-    font-size: clamp(19px, 2vw, 24px);
+body {
+    min-height: 100vh;
+    background: #F6FBFA;
+    color: var(text);
+}
+
+/* SIDEBAR */
+
+/* SIDEBAR */
+
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 270px;
+    height: 100vh;
+    background: var(primary);
+    padding: 24px 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    z-index: 100;
+    border-radius: 0 18px 18px 0;
+}
+
+.brand {
+    text-align: center;
+    padding: 4px 15px 30px;
+}
+
+.brand img {
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+    margin-bottom: 8px;
+}
+
+.brand h2 {
+    color: var(dark);
+    font-size: 18px;
     font-weight: 800;
 }
 
-.sa-welcome-card p {
-    margin: 0;
-    color: #173B38;
-    font-size: 12px;
+.brand p {
+    color: #315E57;
+    font-size: 10px;
+    margin-top: 3px;
 }
 
-.sa-date-pill {
+.menu {
+    padding: 0 10px;
+    width: 100%;
+}
+
+.menu-title {
+    padding: 12px 14px 8px;
+    color: #47746D;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.menu a {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 45px;
+    padding: 10px 12px;
+    margin-bottom: 5px;
+    border-radius: 9px;
+    gap: 12px;
+    color: #173B38;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: .2s;
+}
+
+.menu a span:not(.menu-icon) {
+    display: block;
+    flex: 1;
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
+    text-align: left;
+}
+
+.menu-icon {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 14px;
-    border-radius: 999px;
-    background: #ffffff;
-    border: 1px solid #c5ece4;
-    color: #000000;
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
+    justify-content: center;
+    width: 22px;
+    min-width: 22px;
+    flex: 0 0 22px;
+    text-align: center;
+    font-size: 18px;
 }
 
-/* 4 KARTU STATISTIK UTAMA (KELAS & TUTOR TERPISAH) */
-.sa-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 20px;
+.menu a:hover,
+.menu a.active {
+    background: var(secondary);
+    color: #176D63;
 }
 
-.sa-stat-card {
-    min-width: 0;
+.menu a.disabled {
+    opacity: .65;
+    cursor: default;
+}
+
+.menu a.logout {
+    color: #A93232;
+    margin-top: 18px;
+}
+
+/* KONTEN */
+
+.main-content {
+    width: calc(100% - 270px);
+    min-height: 100vh;
+    margin-left: 270px;
+    padding: 0 30px 35px;
+}
+
+/* HEADER */
+
+.topbar {
+    height: 82px;
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 18px 16px;
-    background: #ffffff;
-    border: 1px solid var(--sa-border);
-    border-radius: 14px;
-    color: #000000;
-    text-decoration: none;
-    box-shadow: 0 4px 16px rgba(23, 59, 56, 0.04);
-    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 25px;
+    margin: 0 -30px 28px;
+    background: white;
+    border-bottom: 1px solid var(border);
+    box-shadow: 0 3px 14px rgba(30, 80, 72, .035);
 }
 
-.sa-stat-card:hover {
-    color: #000000;
-    border-color: #98EDE1;
-    transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(23, 59, 56, 0.08);
+.topbar-title {
+    color: var(dark);
+    font-size: 19px;
+    font-weight: 700;
 }
 
-.sa-stat-icon {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    border-radius: 12px;
-    background: #E8FDFF;
-    border: 1px solid #bfeae2;
-    color: #000000;
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.top-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.top-avatar {
+    width: 39px;
+    height: 39px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
+    border-radius: 50%;
+    background: #DDF7EF;
+    color: var(accent);
+    font-weight: 700;
 }
 
-.sa-stat-body {
-    min-width: 0;
-    flex: 1;
-}
-
-.sa-stat-label {
+.top-profile-text strong {
     display: block;
+    color: var(dark);
     font-size: 11px;
+}
+
+.top-profile-text span {
+    display: block;
+    color: var(muted);
+    font-size: 10px;
+}
+
+/* SAMBUTAN */
+
+.welcome {
+    margin-bottom: 25px;
+}
+
+.welcome h1 {
+    color: var(dark);
+    font-size: clamp(23px, 2vw, 29px);
+    margin-bottom: 6px;
+}
+
+.welcome p {
+    color: var(muted);
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+/* STATISTIK */
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 23px;
+}
+
+.stat-card {
+    min-height: 135px;
+    padding: 20px 14px;
+    border-radius: 16px;
+    background: white;
+    border: 1px solid var(border);
+    box-shadow: var(shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    transition: .2s;
+}
+
+.stat-card:hover {
+    transform: translateY(-3px);
+}
+
+.stat-icon {
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 9px;
+    border-radius: 10px;
+    background: var(secondary);
+    color: var(accent);
+    font-size: 19px;
+}
+
+.stat-card h3 {
+    margin-bottom: 5px;
+    color: var(muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.number {
+    color: var(dark);
+    font-size: 25px;
+    font-weight: 700;
+}
+
+/* BAGIAN GRAFIK DAN INFORMASI */
+
+.content-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 18px;
+    margin-bottom: 22px;
+}
+
+.content-card {
+    min-width: 0;
+    min-height: 360px;
+    padding: 24px;
+    border-radius: 17px;
+    background: white;
+    border: 1px solid var(border);
+    box-shadow: var(shadow);
+}
+
+.card-heading {
+    margin-bottom: 22px;
+}
+
+.card-heading h2 {
+    color: var(dark);
+    font-size: 15px;
     font-weight: 600;
-    color: var(--sa-muted);
+}
+
+.card-heading p {
+    margin-top: 5px;
+    color: var(muted);
+    font-size: 11px;
+}
+
+.chart-container {
+    position: relative;
+    width: 100%;
+    height: 270px;
+}
+
+/* HAK AKSES */
+
+.role-list {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.role-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 14px;
+    background: #F7FCFA;
+    border: 1px solid var(border);
+    border-radius: 12px;
+}
+
+.role-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(secondary);
+    color: var(accent);
+    font-size: 18px;
+}
+
+.role-info h3 {
+    color: var(dark);
+    font-size: 12px;
     margin-bottom: 4px;
 }
 
-.sa-stat-value {
-    display: block;
-    font-size: clamp(20px, 2vw, 24px);
-    font-weight: 800;
-    color: #000000;
-    line-height: 1.2;
-}
-
-.sa-stat-note {
-    display: block;
-    margin-top: 5px;
-    font-size: 11px;
-    color: var(--sa-muted);
-}
-
-/* PANEL BAWAH: PEMBAYARAN & AKTIVITAS TERBARU */
-.sa-panels-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-}
-
-.sa-panel {
-    min-width: 0;
-    background: #ffffff;
-    border: 1px solid var(--sa-border);
-    border-radius: 14px;
-    padding: 20px;
-    box-shadow: 0 4px 16px rgba(23, 59, 56, 0.04);
-    display: flex;
-    flex-direction: column;
-}
-
-.sa-panel-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid #edf4f2;
-}
-
-.sa-panel-title {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 700;
-    color: #000000;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.sa-panel-title i {
-    color: var(--sa-accent);
-    font-size: 16px;
-}
-
-.sa-panel-link {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--sa-accent);
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.sa-panel-link:hover {
-    text-decoration: underline;
-    color: #173B38;
-}
-
-.sa-pay-list {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.sa-pay-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 15px;
-    border-radius: 12px;
-    background: #F8FCFB;
-    border: 1px solid #e6f1ee;
-}
-
-.sa-pay-item.highlight {
-    background: #E8FDFF;
-    border-color: #98EDE1;
-}
-
-.sa-pay-item-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: #000000;
-}
-
-.sa-pay-item-sub {
-    font-size: 11px;
-    color: var(--sa-muted);
-    margin-top: 2px;
-}
-
-.sa-pay-item-val {
-    font-size: 15px;
-    font-weight: 800;
-    color: #000000;
-    text-align: right;
-    white-space: nowrap;
-}
-
-.sa-activity-list {
-    display: flex;
-    flex-direction: column;
-}
-
-.sa-activity-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 11px 0;
-    border-bottom: 1px solid #edf4f2;
-}
-
-.sa-activity-item:first-child {
-    padding-top: 0;
-}
-
-.sa-activity-item:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-}
-
-.sa-activity-icon {
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    border-radius: 10px;
-    background: #E8FDFF;
-    color: #000000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-}
-
-.sa-activity-body {
-    flex: 1;
-    min-width: 0;
-}
-
-.sa-activity-title {
-    font-size: 12px;
-    font-weight: 700;
-    color: #000000;
-}
-
-.sa-activity-detail {
-    font-size: 11px;
-    color: var(--sa-muted);
-    margin-top: 2px;
-    overflow-wrap: anywhere;
-}
-
-.sa-activity-meta {
-    text-align: right;
-    flex-shrink: 0;
-}
-
-.sa-activity-time {
-    display: block;
+.role-info p {
+    color: var(muted);
     font-size: 10px;
-    color: var(--sa-muted);
-    margin-top: 4px;
+    line-height: 1.7;
 }
 
-@media (max-width: 1199px) {
-    .sa-stats-grid {
+/* INFORMASI SISTEM */
+
+.info-card {
+    padding: 21px 23px;
+    border-radius: 16px;
+    background: white;
+    border: 1px solid var(border);
+    box-shadow: var(shadow);
+}
+
+.info-card h2 {
+    color: var(dark);
+    font-size: 15px;
+    margin-bottom: 10px;
+}
+
+.info-card p {
+    color: var(muted);
+    font-size: 12px;
+    line-height: 1.8;
+}
+
+.footer {
+    margin-top: 25px;
+    color: var(muted);
+    text-align: center;
+    font-size: 10px;
+}
+
+/* RESPONSIVE */
+
+/* RESPONSIVE */
+
+@media (max-width: 1150px) {
+    .stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-}
 
-@media (max-width: 991px) {
-    .sa-panels-grid {
+    .content-grid {
         grid-template-columns: 1fr;
     }
 }
 
-@media (max-width: 576px) {
-    .sa-welcome-card {
-        padding: 18px 16px;
+@media (max-width: 650px) {
+    .sidebar {
+        width: 68px;
     }
 
-    .sa-stats-grid {
-        grid-template-columns: 1fr;
+    .brand {
+        padding: 4px 5px 22px;
+    }
+
+    .brand img {
+        width: 42px;
+        height: 42px;
+    }
+
+    .brand h2,
+    .brand p,
+    .menu a span:not(.menu-icon),
+    .menu-title {
+        display: none;
+    }
+
+    .menu {
+        padding: 0 7px;
+    }
+
+    .menu a {
+        justify-content: center;
+        padding: 10px 4px;
+    }
+
+    .main-content {
+        width: calc(100% - 68px);
+        margin-left: 68px;
+        padding: 0 12px 24px;
+    }
+
+    .topbar {
+        height: 68px;
+        margin: 0 -12px 22px;
+        padding: 0 12px;
+    }
+
+    .topbar-title {
+        font-size: 14px;
+    }
+
+    .top-profile-text strong,
+    .top-profile-text span {
+        font-size: 9px;
+    }
+
+    .stats {
         gap: 10px;
     }
 
-    .sa-panel {
-        padding: 16px 14px;
+    .stat-card {
+        min-height: 110px;
+        padding: 13px 7px;
     }
 
-    .sa-pay-item {
-        flex-direction: column;
-        align-items: flex-start;
+    .stat-card h3 {
+        font-size: 10px;
     }
 
-    .sa-pay-item-val {
-        text-align: left;
+    .number {
+        font-size: 21px;
     }
 
-    .sa-activity-item {
-        flex-wrap: wrap;
-    }
-
-    .sa-activity-meta {
-        width: 100%;
-        text-align: left;
-        padding-left: 46px;
+    .content-card {
+        padding: 17px 13px;
     }
 }
+
 </style>
 
-<div class="sa-dashboard">
+</head>
 
-    <!-- SAPAAN RINGKAS -->
-    <section class="sa-welcome-card">
-        <div>
-            <h2>Selamat Datang, <?= htmlspecialchars($nama, ENT_QUOTES, 'UTF-8'); ?>!</h2>
-            <p>Ringkasan informasi utama sistem informasi Smart Education Parepare.</p>
+<body>
+
+<! SIDEBAR >
+
+<aside class="sidebar">
+
+    <div class="brand">
+        <img src="assets/images/logo.png" alt="Logo Smart Education">
+        <h2>Smart Education</h2>
+        <p>Bimbingan Belajar Parepare</p>
+    </div>
+
+    <nav class="menu">
+
+    <div class="menu-title">Menu Utama</div>
+
+    <a href="dashboard_superadmin.php" class="active">
+        <span class="menu-icon">⌂</span>
+        <span>Dashboard</span>
+    </a>
+
+    <div class="menu-title">Pengelolaan Sistem</div>
+
+    <a href="modules/users/index.php">
+        <span class="menu-icon">♙</span>
+        <span>Manajemen Pengguna</span>
+    </a>
+
+    <a href="modules/users/administrator.php">
+        <span class="menu-icon">♧</span>
+        <span>Manajemen Administrator</span>
+    </a>
+
+    <a href="modules/users/hak_akses.php">
+        <span class="menu-icon">⚙</span>
+        <span>Pengaturan Hak Akses</span>
+    </a>
+
+    <div class="menu-title">Akun</div>
+
+    <a href="modules/auth/logout.php" class="logout">
+        <span class="menu-icon">⇥</span>
+        <span>Logout</span>
+    </a>
+
+</nav>
+
+</aside>
+
+
+<! KONTEN UTAMA >
+
+<main class="main-content">
+
+    <! HEADER >
+
+    <header class="topbar">
+
+        <div class="topbar-title">
+            Dashboard Super Admin
         </div>
-        <div class="sa-date-pill">
-            <i class="bi bi-calendar3"></i>
-            <span><?= htmlspecialchars(format_tanggal(date('Y-m-d'), true), ENT_QUOTES, 'UTF-8'); ?></span>
+
+        <div class="topbar-right">
+
+            <div class="top-profile">
+
+                <div class="top-avatar">
+                    <?= htmlspecialchars($inisial); ?>
+                </div>
+
+                <div class="top-profile-text">
+                    <strong><?= htmlspecialchars($nama); ?></strong>
+                    <span>Super Admin</span>
+                </div>
+
+            </div>
+
         </div>
+
+    </header>
+
+
+    <! SAMBUTAN >
+
+    <section class="welcome">
+
+        <h1>Selamat Datang, Super Admin!</h1>
+
+        <p>
+            Kelola akun pengguna, atur hak akses, dan pantau
+            pengelolaan sistem Smart Education Parepare.
+        </p>
+
     </section>
 
-    <!-- 4 KARTU STATISTIK UTAMA (KELAS & TUTOR DIPISAH) -->
-    <section class="sa-stats-grid" aria-label="Ringkasan Statistik Sistem">
-        <a href="<?= base_url('modules/siswa/index.php'); ?>" class="sa-stat-card">
-            <div class="sa-stat-icon">
-                <i class="bi bi-mortarboard"></i>
-            </div>
-            <div class="sa-stat-body">
-                <span class="sa-stat-label">Total Siswa</span>
-                <strong class="sa-stat-value"><?= number_format($statSiswaTotal, 0, ',', '.'); ?> siswa</strong>
-                <span class="sa-stat-note"><?= number_format($statSiswaAktif, 0, ',', '.'); ?> siswa berstatus aktif</span>
-            </div>
-        </a>
 
-        <a href="<?= base_url('modules/users/index.php'); ?>" class="sa-stat-card">
-            <div class="sa-stat-icon">
-                <i class="bi bi-people"></i>
-            </div>
-            <div class="sa-stat-body">
-                <span class="sa-stat-label">Total Pengguna</span>
-                <strong class="sa-stat-value"><?= number_format($totalPengguna, 0, ',', '.'); ?> akun</strong>
-                <span class="sa-stat-note"><?= $totalSuperAdmin; ?> Super Admin &bull; <?= $totalAdmin; ?> Admin &bull; <?= $totalSiswaAkun; ?> Siswa</span>
-            </div>
-        </a>
+    <! STATISTIK PENGGUNA >
 
-        <a href="<?= base_url('modules/kelas/index.php'); ?>" class="sa-stat-card">
-            <div class="sa-stat-icon">
-                <i class="bi bi-easel"></i>
-            </div>
-            <div class="sa-stat-body">
-                <span class="sa-stat-label">Jumlah Kelas</span>
-                <strong class="sa-stat-value"><?= number_format($statKelasAktif, 0, ',', '.'); ?> kelas</strong>
-                <span class="sa-stat-note">Dari <?= number_format($statKelasTotal, 0, ',', '.'); ?> total kelas terdaftar</span>
-            </div>
-        </a>
+    <section class="stats">
 
-        <a href="<?= base_url('modules/tutor/index.php'); ?>" class="sa-stat-card">
-            <div class="sa-stat-icon">
-                <i class="bi bi-person-badge"></i>
-            </div>
-            <div class="sa-stat-body">
-                <span class="sa-stat-label">Tutor Aktif</span>
-                <strong class="sa-stat-value"><?= number_format($statTutorAktif, 0, ',', '.'); ?> tutor</strong>
-                <span class="sa-stat-note">Dari <?= number_format($statTutorTotal, 0, ',', '.'); ?> total tutor terdaftar</span>
-            </div>
-        </a>
-    </section>
+        <div class="stat-card">
 
-    <!-- RINGKASAN PEMBAYARAN & AKTIVITAS TERBARU SISTEM -->
-    <section class="sa-panels-grid">
+            <div class="stat-icon">♙</div>
 
-        <div class="sa-panel">
-            <div class="sa-panel-header">
-                <h3 class="sa-panel-title">
-                    <i class="bi bi-wallet2"></i>
-                    Ringkasan Pembayaran
-                </h3>
-                <a href="<?= base_url('modules/pembayaran/index.php'); ?>" class="sa-panel-link">
-                    Kelola Pembayaran <i class="bi bi-arrow-right ms-1"></i>
-                </a>
+            <h3>Total Pengguna</h3>
+
+            <div class="number">
+                <?= number_format($totalPengguna, 0, ',', '.'); ?>
             </div>
 
-            <div class="sa-pay-list">
-                <div class="sa-pay-item highlight">
-                    <div>
-                        <div class="sa-pay-item-label">Pembayaran Terverifikasi</div>
-                        <div class="sa-pay-item-sub"><?= number_format($statTransaksiBerhasil, 0, ',', '.'); ?> transaksi berstatus Berhasil</div>
-                    </div>
-                    <div class="sa-pay-item-val">Rp <?= number_format($statPembayaranBerhasil, 0, ',', '.'); ?></div>
-                </div>
-
-                <div class="sa-pay-item">
-                    <div>
-                        <div class="sa-pay-item-label">Sisa Tagihan Belum Lunas</div>
-                        <div class="sa-pay-item-sub"><?= number_format($cntTagihanBelumLunas, 0, ',', '.'); ?> tagihan perlu diselesaikan</div>
-                    </div>
-                    <div class="sa-pay-item-val">Rp <?= number_format($totalTagihanTunggakan, 0, ',', '.'); ?></div>
-                </div>
-
-                <div class="sa-pay-item">
-                    <div>
-                        <div class="sa-pay-item-label">Menunggu Verifikasi Admin</div>
-                        <div class="sa-pay-item-sub">Transaksi pembayaran yang perlu diperiksa</div>
-                    </div>
-                    <div class="sa-pay-item-val"><?= number_format($statPembayaranMenunggu, 0, ',', '.'); ?> transaksi</div>
-                </div>
-            </div>
         </div>
 
-        <div class="sa-panel">
-            <div class="sa-panel-header">
-                <h3 class="sa-panel-title">
-                    <i class="bi bi-activity"></i>
-                    Aktivitas Terbaru Sistem
-                </h3>
-                <a href="<?= base_url('modules/notifikasi/index.php'); ?>" class="sa-panel-link">
-                    Notifikasi <i class="bi bi-arrow-right ms-1"></i>
-                </a>
+
+        <div class="stat-card">
+
+            <div class="stat-icon">♧</div>
+
+            <h3>Total Administrator</h3>
+
+            <div class="number">
+                <?= number_format($totalAdmin, 0, ',', '.'); ?>
             </div>
 
-            <?php if (!empty($aktivitasTerbaru)): ?>
-                <div class="sa-activity-list">
-                    <?php foreach ($aktivitasTerbaru as $akt): ?>
-                        <?php
-                        $iconCls = 'bi-bell';
-                        if ($akt['tipe'] === 'pembayaran') {
-                            $iconCls = 'bi-cash-coin';
-                        } elseif ($akt['tipe'] === 'pendaftaran') {
-                            $iconCls = 'bi-person-plus';
-                        } elseif ($akt['tipe'] === 'pengguna') {
-                            $iconCls = 'bi-person-check';
-                        }
+        </div>
 
-                        $stLow = strtolower((string)($akt['status_label'] ?? ''));
-                        $badgeCls = 'bg-secondary-subtle text-dark';
-                        if (in_array($stLow, ['berhasil', 'diterima', 'aktif'], true)) {
-                            $badgeCls = 'bg-success-subtle text-success';
-                        } elseif ($stLow === 'menunggu') {
-                            $badgeCls = 'bg-warning-subtle text-warning-emphasis';
-                        } elseif (in_array($stLow, ['ditolak', 'non-aktif'], true)) {
-                            $badgeCls = 'bg-danger-subtle text-danger';
-                        }
-                        ?>
-                        <div class="sa-activity-item">
-                            <div class="sa-activity-icon">
-                                <i class="bi <?= $iconCls; ?>"></i>
-                            </div>
-                            <div class="sa-activity-body">
-                                <div class="sa-activity-title"><?= htmlspecialchars($akt['judul'], ENT_QUOTES, 'UTF-8'); ?></div>
-                                <div class="sa-activity-detail"><?= htmlspecialchars($akt['detail'], ENT_QUOTES, 'UTF-8'); ?></div>
-                            </div>
-                            <div class="sa-activity-meta">
-                                <span class="badge <?= $badgeCls; ?>" style="font-size:10px;">
-                                    <?= htmlspecialchars($akt['status_label'], ENT_QUOTES, 'UTF-8'); ?>
-                                </span>
-                                <span class="sa-activity-time">
-                                    <?= !empty($akt['waktu']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($akt['waktu'])), ENT_QUOTES, 'UTF-8') : '-'; ?>
-                                </span>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            <?php else: ?>
-                <p class="text-muted small mb-0">Belum ada aktivitas terbaru yang tercatat.</p>
-            <?php endif; ?>
+
+        <div class="stat-card">
+
+            <div class="stat-icon">♙</div>
+
+            <h3>Total Siswa/Orang Tua</h3>
+
+            <div class="number">
+                <?= number_format($totalSiswa, 0, ',', '.'); ?>
+            </div>
+
+        </div>
+
+
+        <div class="stat-card">
+
+            <div class="stat-icon">★</div>
+
+            <h3>Total Super Admin</h3>
+
+            <div class="number">
+                <?= number_format($totalSuperAdmin, 0, ',', '.'); ?>
+            </div>
+
         </div>
 
     </section>
 
-</div>
 
-<?php require_once __DIR__ . "/includes/footer.php"; ?>
+    <! GRAFIK DAN HAK AKSES >
+
+    <section class="content-grid">
+
+        <! GRAFIK PENGGUNA >
+
+        <div class="content-card">
+
+            <div class="card-heading">
+
+                <h2>Distribusi Pengguna</h2>
+
+                <p>
+                    Perbandingan jumlah akun berdasarkan peran pengguna.
+                </p>
+
+            </div>
+
+            <div class="chart-container">
+                <canvas id="grafikPengguna"></canvas>
+            </div>
+
+        </div>
+
+
+        <! INFORMASI HAK AKSES >
+
+        <div class="content-card">
+
+            <div class="card-heading">
+
+                <h2>Pengawasan Hak Akses</h2>
+
+                <p>
+                    Ringkasan tanggung jawab setiap peran dalam sistem.
+                </p>
+
+            </div>
+
+            <div class="role-list">
+
+                <div class="role-item">
+
+                    <div class="role-icon">★</div>
+
+                    <div class="role-info">
+
+                        <h3>Super Admin</h3>
+
+                        <p>
+                            Mengelola akun pengguna, mengatur hak akses,
+                            dan mengawasi keseluruhan sistem.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="role-item">
+
+                    <div class="role-icon">♧</div>
+
+                    <div class="role-info">
+
+                        <h3>Admin</h3>
+
+                        <p>
+                            Mengelola data siswa, paket belajar, tutor,
+                            ruangan, kelas, pembayaran, RFM, dan jadwal.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="role-item">
+
+                    <div class="role-icon">♙</div>
+
+                    <div class="role-info">
+
+                        <h3>Siswa/Orang Tua</h3>
+
+                        <p>
+                            Mengakses informasi data pribadi, paket belajar,
+                            jadwal, tagihan, dan riwayat pembayaran.
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <! INFORMASI PENGELOLAAN >
+
+    <section class="info-card">
+
+        <h2>Informasi Pengelolaan Sistem</h2>
+
+        <p>
+            Dashboard ini digunakan oleh Super Admin untuk memantau
+            jumlah akun yang terdaftar dan pembagian peran pengguna.
+            Pengelolaan akun, perubahan informasi pengguna, serta
+            pengaturan hak akses dilakukan melalui modul manajemen
+            pengguna yang akan dikembangkan sesuai kebutuhan sistem.
+        </p>
+
+    </section>
+
+
+    <div class="footer">
+        © <?= date("Y"); ?> Smart Education Parepare. All Rights Reserved.
+    </div>
+
+</main>
+
+
+<! GRAFIK >
+
+<script>
+
+const labelRole = <?= $labelJSON ?: "[]"; ?>;
+const dataRole = <?= $dataJSON ?: "[]"; ?>;
+
+new Chart(document.getElementById("grafikPengguna"), {
+
+    type: "doughnut",
+
+    data: {
+
+        labels: labelRole,
+
+        datasets: [{
+
+            data: dataRole,
+
+            backgroundColor: [
+                "#287E72",
+                "#68B7AA",
+                "#B5E9DF"
+            ],
+
+            borderWidth: 3,
+            borderColor: "#FFFFFF",
+            hoverOffset: 7
+
+        }]
+
+    },
+
+    options: {
+
+        responsive: true,
+        maintainAspectRatio: false,
+
+        plugins: {
+
+            legend: {
+
+                position: "bottom",
+
+                labels: {
+                    usePointStyle: true,
+                    padding: 20,
+                    color: "#173B38",
+                    font: {
+                        family: "Poppins",
+                        size: 11
+                    }
+                }
+
+            },
+
+            tooltip: {
+
+                backgroundColor: "#173B38",
+                padding: 12
+
+            }
+
+        },
+
+        cutout: "65%"
+
+    }
+
+});
+
+</script>
+</body>
+</html>
