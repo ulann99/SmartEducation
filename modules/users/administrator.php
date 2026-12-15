@@ -87,7 +87,7 @@ require_once $root . '/includes/navbar.php';
         <a href="<?= base_url('modules/users/tambah.php?from=administrator'); ?>"
            class="btn-add">
             <i class="bi bi-plus-lg"></i>
-            Tambah Administrator
+        
         </a>
     </div>
 

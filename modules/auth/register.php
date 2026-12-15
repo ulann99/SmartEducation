@@ -959,10 +959,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             color: #fff;
         }
 
-        .btn-register:disabled {
-            background: #9ebcb8;
-            cursor: not-allowed;
-        }
+       .btn-register:disabled {
+       background: #98EDE1;
+       color: #000000;
+    opacity: 1;
+    cursor: not-allowed;
+    }
 
         .login-link {
             text-align: center;
