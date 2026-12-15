@@ -86,16 +86,17 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-07T09:11:57+00:00"
+            "time": "2026-12-07T09:11:57+00:00",
+            "published-time": "2026-12-07T09:13:15+00:00"
         }
     ],
     "packages-dev": [],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": [],
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
-    "platform": [],
-    "platform-dev": [],
-    "plugin-api-version": "2.3.0"
+    "platform": {},
+    "platform-dev": {},
+    "plugin-api-version": "2.11.0"
 }

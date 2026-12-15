@@ -184,11 +184,18 @@ HTML;
         $mail->send();
         return ['success' => true, 'reason' => 'sent'];
     } catch (MailException $e) {
-        // Catat pesan ringkas tanpa menyertakan kredensial SMTP
-        error_log('SmartEducation Mail: Gagal mengirim email reset password (' . get_class($e) . ').');
-        return ['success' => false, 'reason' => 'send_failed'];
-    } catch (Throwable $e) {
-        error_log('SmartEducation Mail: Kesalahan pengiriman email (' . get_class($e) . ').');
-        return ['success' => false, 'reason' => 'send_failed'];
-    }
+    error_log(
+        'SmartEducation Mail Error: ' .
+        $mail->ErrorInfo . ' | ' . $e->getMessage()
+    );
+
+    return ['success' => false, 'reason' => 'send_failed'];
+
+} catch (Throwable $e) {
+    error_log(
+        'SmartEducation Mail Error: ' . $e->getMessage()
+    );
+
+    return ['success' => false, 'reason' => 'send_failed'];
+}
 }

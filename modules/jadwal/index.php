@@ -741,16 +741,18 @@ require_once BASEPATH . '/includes/navbar.php';
             <div class="col-md-4">
                 <label class="form-label fw-semibold small">Kebijakan Terhadap Jadwal Bulan Ini</label>
                 <select name="preserve_mode" class="form-select">
-                    <option value="only_unscheduled" <?= ($selMode === 'only_unscheduled') ? 'selected' : ''; ?>>
-                        Hanya Kelas Belum Terjadwal (Jaga Jadwal Ada)
-                    </option>
-                    <option value="keep_manual" <?= ($selMode === 'keep_manual') ? 'selected' : ''; ?>>
-                        Jaga Jadwal Manual, Susun Ulang Jadwal CSP
-                    </option>
-                    <option value="replace_month" <?= ($selMode === 'replace_month') ? 'selected' : ''; ?>>
-                        Susun Ulang Penuh Bulan Ini (Dengan Konfirmasi)
-                    </option>
-                </select>
+    <option value="only_unscheduled" <?= ($selMode === 'only_unscheduled') ? 'selected' : ''; ?>>
+        Jadwalkan Kelas Belum Terjadwal
+    </option>
+
+    <option value="keep_manual" <?= ($selMode === 'keep_manual') ? 'selected' : ''; ?>>
+        Pertahankan Jadwal Manual
+    </option>
+
+    <option value="replace_month" <?= ($selMode === 'replace_month') ? 'selected' : ''; ?>>
+        Susun Ulang Semua Jadwal
+    </option>
+</select>
             </div>
 
             <div class="col-md-3 d-grid">
