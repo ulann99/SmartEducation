@@ -724,14 +724,6 @@ function landing_rupiah($angka): string
 
                 </div>
 
-                <div class="art-card card-score">
-                    <span class="score-star"><i class="bi bi-award-fill"></i></span>
-                    <span>
-                        <strong>Pendampingan Intensif</strong>
-                        <small>TK · SD · SMP · SMA</small>
-                    </span>
-                </div>
-
             </div>
 
         </div>
